@@ -1,9 +1,10 @@
 name: demetrius-harness
 version: 1.0.0
-description: "The Demetrius harness: curated skills, the lsp-navigate plugin, and\
-  \ a rewritten SOUL. A clean-slate Hermes profile built for the user \u2014 one\
-  \ canonical skill per capability, behaviour pinned in the SOUL, and a real language\
-  \ server answering 'where is this defined'."
+description: "The Demetrius harness: curated skills, the lsp-navigate plugin, grounded-recall,\
+  \ and a rewritten SOUL. A clean-slate Hermes profile built for the user \u2014\
+  \ one canonical skill per capability, behaviour pinned in the SOUL, a real language\
+  \ server answering 'where is this defined', and the durable key facts injected every\
+  \ session."
 hermes_requires: '>=0.23.0'
 author: the user
 license: MIT
@@ -14,4 +15,4 @@ distribution_owned:
 - skills
 - plugins
 - cron
-- memories
+- KEY-FACTS.md

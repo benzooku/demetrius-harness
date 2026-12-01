@@ -89,6 +89,8 @@ plugins:
         max_context_chars: 2000
         sessions_enabled: true
         rule_enabled: true
+        key_facts_file: $HERMES_HOME/KEY-FACTS.md
+        key_facts_max_chars: 4000
     lsp-navigate:
       enabled: true
 _left_core_installed:
