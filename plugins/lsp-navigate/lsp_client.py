@@ -43,6 +43,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,8 @@ _ROOT_MARKERS = {
 
 _REQUEST_TIMEOUT = 20.0
 _INIT_TIMEOUT = 30.0
+# Seconds to let a language server index a freshly-opened document.
+_OPEN_SETTLE_SECONDS = 6.0
 
 
 class _Server:
@@ -232,6 +235,43 @@ class _Manager:
         self._servers: dict[str, _Server] = {}
         self._lock = threading.Lock()
 
+    @staticmethod
+    def _elixir_build_opts(root: str) -> dict[str, Any]:
+        """Where is the compiled Elixir code for this workspace?
+
+        elixir-ls indexes from a build directory. Order of preference:
+
+        1. ``_build/<env>`` -- the build the project already has. Using it
+           means elixir-ls reads a compiled tree that exists, so the
+           answers are complete without compiling anything.
+        2. ``.elixir_ls/build/<env>`` -- elixir-ls's own private build,
+           used when it has been populated before.
+
+        MIX_ENV matters: ``_build/dev`` and ``_build/test`` are different
+        compilations. We look for both and prefer whichever has the app
+        actually in it.
+        """
+        for env in ("dev", "test"):
+            for candidate in (os.path.join(root, "_build", env),
+                              os.path.join(root, ".elixir_ls", "build", env)):
+                if not os.path.isdir(candidate):
+                    continue
+                # A build dir with no compiled apps in it is useless.
+                lib = os.path.join(candidate, "lib")
+                if not os.path.isdir(lib):
+                    continue
+                try:
+                    has_apps = any(
+                        os.path.isdir(os.path.join(lib, entry, "ebin"))
+                        for entry in os.listdir(lib)
+                    )
+                except OSError:
+                    has_apps = False
+                if not has_apps:
+                    continue
+                return {"buildPath": candidate}
+        return {}
+
     def _start(self, server_id: str, binary: str, root: str) -> Optional[_Server]:
         """Spawn a server and complete the initialize handshake."""
         proc = subprocess.Popen(
@@ -262,11 +302,20 @@ class _Manager:
                 # merge gate may be running, and it writes into
                 # .elixir_ls/build next to the real _build. We want a
                 # read-only navigator, not a build system.
+                #
+                # With autoBuild off, elixir-ls needs to be TOLD where the
+                # compiled code is, or it has no index and answers
+                # "references: []" for everything. Point it at the build
+                # that is already there. Measured on blackgem_v2: with
+                # buildPath set to the existing _build, references and
+                # workspace/symbol both resolve and NOTHING in _build is
+                # touched (0 files modified).
                 "initializationOptions": {
                     "elixirLS": {
                         "autoBuild": False,
                         "dialyzerEnabled": False,
                         "fetchDeps": False,
+                        **self._elixir_build_opts(root),
                     }
                 },
             }, timeout=_INIT_TIMEOUT)
@@ -505,8 +554,13 @@ def _snippet(uri: str, line0: int) -> str:
 
 
 def _open(server: _Server, path: str) -> None:
-    """Tell the server about a file (idempotent: didOpen on a known doc is
-    harmless for most servers, but we guard with the server's own set)."""
+    """Tell the server about a file.
+
+    A language server needs a moment to register a newly-opened document
+    before it can answer questions about it. Query immediately after
+    didOpen and you get "[]" -- which reads as a broken tool rather than
+    a race. We wait once per file, not once per query.
+    """
     if not hasattr(server, "_opened"):
         server._opened = set()  # type: ignore[attr-defined]
     key = os.path.abspath(path)
@@ -527,6 +581,8 @@ def _open(server: _Server, path: str) -> None:
         }
     })
     server._opened.add(key)  # type: ignore[attr-defined]
+    # Give the server time to index the document it was just handed.
+    time.sleep(_OPEN_SETTLE_SECONDS)
 
 
 def _resolve(path: str, line: int, column: int = 0,
