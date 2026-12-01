@@ -1,0 +1,372 @@
+---
+name: minimax-adaptive-thinking
+version: 1.0.0
+author: Hermes Agent
+license: MIT
+description: "Control MiniMax M3/M3.1 thinking depth natively."
+metadata:
+  hermes:
+    tags: [minimax, reasoning-effort, thinking, cron, tokens, plugin]
+    related_skills: [hermes-cron-jobs]
+---
+
+# MiniMax adaptive thinking: effort only binds natively
+
+## When to Use
+
+- A MiniMax M3 / M3.1 / M2.5+ model is configured as the main or cron model and
+  `reasoning_effort` seems to have no effect on token spend.
+- Token-plan quota is being drained by cron jobs and you need to know whether
+  thinking depth is actually controllable.
+- You are asked to set "thinking level" / reasoning effort for MiniMax and need
+  to know which wire shape actually binds.
+- Debugging why MiniMax calls burn `max_tokens` of thinking and return no answer.
+
+## The core fact (still true)
+
+MiniMax M3.x / M2.5+ on the Anthropic-compatible endpoint
+(`https://api.minimax.io/anthropic`) **ignores the legacy
+`thinking={"type":"enabled","budget_tokens":N}` shape**. N does not cap thinking.
+
+Measured on MiniMax-M3.1-Flash (2026-10-22, identical prompt, 2-3 samples,
+`usage.output_tokens_details.thinking_tokens`):
+
+| shape | median thinking tokens | answered? |
+|---|---|---|
+| legacy budget_tokens=4000 | 14,447 | **no** |
+| legacy budget_tokens=16000 | 15,422 | **no** |
+| adaptive effort=low | 4,324 | yes |
+| adaptive effort=medium | 7,152 | yes |
+| adaptive effort=high | 8,618 | yes |
+| adaptive effort=xhigh | 13,393 | yes |
+
+Legacy budget 4000 vs 16000 = **1.07x** (flat -> ignored). Adaptive low vs high
+= **1.99x** (binds). The legacy shape also burned the entire output budget on
+thinking and produced **no answer at all**.
+
+So on the legacy path every MiniMax call thinks until it hits `max_tokens`.
+`reasoning_effort` is effectively a no-op there.
+
+## The native shape
+
+```json
+{"thinking": {"type": "adaptive", "display": "summarized"},
+ "output_config": {"effort": "low"}}
+```
+
+- `temperature` must be dropped (adaptive thinking forbids sampling params).
+- `output_config.effort` accepts `low|medium|high|xhigh|max` on MiniMax.
+- `effort: "none"` and `thinking.type="disabled"` both **400**:
+  `model requires adaptive thinking; ... is not allowed (2013)`.
+  Omitting the thinking block entirely is accepted (thinking is not forced on).
+
+## Why Hermes sends the wrong shape
+
+`agent/anthropic_adapter.py::_supports_adaptive_thinking()` returned True only for
+Claude and Kimi, so MiniMax fell through to the legacy branch. The upstream
+comment claimed MiniMax's endpoint is "manual mode only, not adaptive" — that was
+true for M2.x but is **wrong for M3/M3.1**, which implement the adaptive contract.
+
+**Fixed upstream in PR #127088** (applied locally 2026-11-21, see the status
+section below): `_supports_adaptive_thinking()` now also returns True for the
+M3.1 line, and `_thinking_kwargs()` sends `output_config.effort` for it.
+`origin/main` still has no fix as of 2026-11-21.
+
+Also note `request_overrides.extra_body` is NOT forwarded by the Anthropic
+transport, and the `pre_api_request` hook receives a *sanitized copy* of the
+payload (observers only) — neither can inject `output_config`.
+
+## STATUS 2026-11-21: FIXED UPSTREAM — plugin removed, core patch applied
+
+**History:** on 2026-10-28 the user removed `minimax-adaptive-effort` from
+`plugins.enabled` in the default profile, deliberately. On **2026-10-29** he
+reversed that and had the plugin written (a user-plugin `llm_request`
+middleware that rewrote the legacy shape into the adaptive shape). It worked,
+but it only covered the main request path — the aux path
+(`auxiliary_client.py` calls `build_anthropic_kwargs` directly) kept the
+legacy shape.
+
+On **2026-11-21** the user asked for the upstream PR instead. PR
+**NousResearch/hermes-agent#127088** ("fix(minimax): send output_config.effort
+to MiniMax-M3.1 (adaptive thinking contract)", by sdalonzo) was cherry-picked
+onto branch `local/minimax-m31-adaptive-effort` in the `hermes-agent` checkout,
+and the user plugin was **deleted** from both profiles (`~/.hermes/plugins/`
+and `~/.hermes/profiles/lena/plugins/`, plus both `plugins.enabled` lists).
+
+The core patch also covers the aux path, which the plugin never did.
+
+### STATUS: the patch was clobbered by `hermes update` and re-applied
+
+An `hermes update` on **2026-11-29** fast-forwarded the checkout and **lost
+the patch** — `output_config` was gone from `agent/anthropic_endpoints.py`,
+`_model_name_is_minimax_adaptive` did not exist, and the minimax provider had
+lost its effort handling. The knob was dead.
+
+Re-applied from the branch delta onto the post-update tree and landed on a
+**new branch `local/minimax-m31-adaptive-effort-v2`** (the old branch
+`local/minimax-m31-adaptive-effort` still holds the pre-update commits).
+Procedure in "Re-applying the patch after `hermes update`" above.
+
+Verified working after re-application:
+
+```
+_model_name_is_minimax_adaptive: M3.1 True, M3.1-Flash True, M3 False,
+                                 M3.10 False (version lookalike rejected)
+_thinking_kwargs(MiniMax-M3.1-Flash):
+  effort=medium  -> {'thinking': {'type':'adaptive','display':'summarized'},
+                      'output_config': {'effort':'medium'}}
+  enabled=False  -> effort mapped to 'low' (M3.1 cannot disable thinking)
+config agent.reasoning_effort: medium -> reaches output_config.effort
+```
+
+**Expect this to happen again after the next `hermes update`.** Re-apply the
+delta; do not assume the checkout still carries it. Check first:
+
+```bash
+cd ~/.hermes/hermes-agent
+grep -c 'output_config' agent/anthropic_endpoints.py   # 0 = patch lost
+```
+
+Other candidates considered: #142255 (berriosb, Anthropic route only, its own
+body says "consolidation with #127088 is agreed — this PR carries both API
+routes") and #154660 (Anthropic route only, does not apply to this checkout).
+#127088 is the one with both routes (Anthropic-Messages and the global `/v1`
+Chat Completions route) and the review record.
+
+**The `hermes update` clobber problem is now real again.** The old plugin
+lived OUTSIDE the git checkout, so `hermes update` could not touch it. The
+core patch is IN the checkout, so the next `hermes update` that fast-forwards
+the tree loses it. Mitigations, in order of preference:
+
+1. The PR is upstream and may merge on its own — check `origin/main` for
+   `_model_name_is_minimax_adaptive` before re-patching.
+2. If not merged, re-apply the branch delta onto the post-update tree. See
+   "Re-applying the patch after `hermes update`" below for the procedure that
+   actually works — do NOT cherry-pick the commits individually.
+
+### Re-applying the patch after `hermes update`
+
+`hermes update` rewrites the tree, so the old SHAs are gone and each
+cherry-pick conflicts. The branch survives; the commits do not apply.
+
+**First: check whether the stash is even the thing you lost.** `hermes update`
+creates `hermes-update-autostash-<timestamp>`, but its contents are the
+UNCOMMITTED working-tree changes at update time, which may be unrelated to
+your patch. Read it before acting:
+
+```bash
+cd ~/.hermes/hermes-agent
+git stash list
+git stash show --stat stash@{0}     # what is actually IN it
+git cherry HEAD <branch>             # which branch commits are missing from HEAD
+```
+
+A stash whose diff is already in HEAD (upstream landed it) must be DROPPED,
+not popped — popping duplicates working code and conflicts. Tag it first
+(`git tag stash-backup-<date> stash@{0}`) so it stays recoverable.
+
+**Then: apply the branch DELTA as a patch, not as cherry-picks.**
+
+```bash
+BASE=$(git merge-base HEAD <branch>)
+git diff $BASE <branch> -- agent/ plugins/model-providers/minimax/ tests/ \
+  website/docs/user-guide/configuration.md > /tmp/minimax.patch
+git apply --3way /tmp/minimax.patch
+```
+
+`--3way` resolves the files that did not change upstream and leaves conflict
+markers only in the ones that did. Typical: one conflict in
+`agent/anthropic_adapter.py`, where upstream added an import and the patch
+added a different one — keep BOTH.
+
+**Pitfall: scope the diff to the paths the patch touches, then check the
+pathspec covers the source of every TEST you include.** A pathspec that
+includes `tests/` but excludes `gateway/` ships the test without the fix and
+the new test fails. When a cherry-pick adds a test whose source file is
+outside your pathspec, add that file explicitly.
+
+**Land it on a NEW branch, not the old one.** The old branch's commits are
+based on the pre-update tree; forcing them forward makes future diffs
+confusing. Branch from the new HEAD, apply, commit, and update the skill's
+status section with the new branch name.
+
+**Verify the fix is live** — the shape is built in core now, no plugin trace:
+
+```bash
+cd ~/.hermes/hermes-agent && git log --oneline -5
+python - <<'EOF'
+import sys; sys.path.insert(0, "~/.hermes/hermes-agent")
+from agent.anthropic_adapter import build_anthropic_kwargs
+k = build_anthropic_kwargs(model="MiniMax-M3.1-Flash",
+    messages=[{"role": "user", "content": "hi"}], tools=None, max_tokens=4096,
+    reasoning_config={"enabled": True, "effort": "high"},
+    base_url="https://api.minimax.io/anthropic")
+print(k.get("thinking"), k.get("output_config"), k.get("temperature"))
+EOF
+# -> {'type': 'adaptive', 'display': 'summarized'} {'effort': 'high'} (no temperature)
+```
+
+The rest of this skill — the shape table and the measured token numbers — is
+unchanged and still correct.
+
+## Pitfalls
+
+- `cronjob_manage`'s schema does not expose `reasoning_effort`, so the tool
+  silently drops it ("No updates provided"). Use the cron module directly:
+  `cron.jobs.update_job(job_id, {"reasoning_effort": "low"})`.
+- Same for `enabled_toolsets` (array args get mangled by the wrapper).
+- Aux/compression calls go through `auxiliary_client.py`, which calls
+  `build_anthropic_kwargs` directly and **bypasses the middleware chain** —
+  they keep the legacy shape.
+- The Anthropic SDK's `OutputConfigParam` TypedDict only lists
+  low/medium/high/max, but TypedDicts are not enforced at runtime; `xhigh`
+  works against MiniMax.
+- Probing thinking depth needs a task that CONVERGES. A task hard enough to
+  hit `max_tokens` saturates every arm and makes the comparison meaningless;
+  a task that is too easy shows no difference. Compare
+  `usage.output_tokens_details.thinking_tokens`, not output tokens.
+
+## Verifying
+
+```python
+import sys; sys.path.insert(0, "~/.hermes/hermes-agent")
+from agent.anthropic_adapter import build_anthropic_kwargs
+payload = build_anthropic_kwargs(model="MiniMax-M3.1-Flash", messages=[...],
+    tools=None, max_tokens=16384,
+    reasoning_config={"enabled": True, "effort": "low"},
+    base_url="https://api.minimax.io/anthropic")
+# payload["thinking"] -> {"type": "adaptive", "display": "summarized"}
+# payload["output_config"] -> {"effort": "low"}
+```
+
+The old plugin's log line (`minimax-adaptive-effort: rewrote
+thinking=budget_tokens -> adaptive`) no longer appears — the shape is built in
+core now, so no trace is logged.
+
+## Measured effect on real cron jobs (2026-10-22/23)
+
+News job (b7dbe254eea1), legacy+high -> adaptive+low:
+  before: 13 calls, out=10,492, cache_read=446,683
+  after:   8 calls, out= 2,503, cache_read=171,459
+
+Trading heartbeat (46cb844dfc2e), legacy+high -> adaptive+medium:
+  before: 54 calls, out=151,730, cache_read= 9,636,224
+  after:  74 calls, out=138,545, cache_read=12,052,864   (see note below)
+
+Note the heartbeat did MORE calls after the plugin. That is not the plugin
+failing — the adaptive shape lets the model finish its reasoning and act, so it
+chases the lead instead of rambling. The fix for THAT is the tick budget below,
+not the effort level.
+
+## The real token sink: runaway cron ticks
+
+Adaptive thinking lowers tokens *per call*. It does nothing about a tick that
+makes 171 calls. In the 5h window the heartbeat made 369 API calls, each
+replaying ~230K cached context, and one session alone burned 47M cache-read
+tokens (171 calls, 15 `patch` + 12 `write_file` — it was editing the repo and
+its own skill mid-tick).
+
+So cap the WORK, not just the thinking. The heartbeat prompt now carries a
+TICK BUDGET block: max 20 tool calls, one verification per fact, read-only
+except the audit log / orders / /tmp scratch, and "most ticks end with no
+action". After adding it the same tick went 74 calls -> 28 calls, with audit
+events still landing and no repo edits (writes went to the scratch dir only).
+
+`cron.jobs.update_job(job_id, {"prompt": ...})` rewrites the prompt; anchor on
+an existing sentence and insert before it rather than regenerating the prompt
+(the heartbeat prompt is hand-written and worth preserving).
+
+### Toolset-level enforcement
+
+Per-job `enabled_toolsets` is an allowlist, and enabled MCP servers are
+layered back on automatically (`_merge_mcp_into_per_job_toolsets`) — so a
+native-toolset allowlist does NOT strip the Alpaca MCP tools. But toolset
+granularity cannot separate `skill_view` from `skill_manage`, nor `read_file`
+from `write_file`/`patch` (all one `file` toolset). Prompt rules are the only
+lever for those.
+
+## The aux path IS covered now
+
+The old plugin never covered the aux path: `agent/auxiliary_client.py`
+(compression, background_review, title_generation) calls
+`build_anthropic_kwargs` DIRECTLY, without `apply_llm_request_middleware`, so
+those calls kept the legacy `budget_tokens` shape and burned max_tokens on
+thinking.
+
+The core patch fixes that too, because the shape is now chosen inside
+`build_anthropic_kwargs` itself. Aux calls to M3.1 go adaptive like everything
+else.
+
+## Verifying what the Token Plan actually counts
+
+The 429 body is `Token Plan usage limit reached ... (2056)`. Hermes logs it as
+`provider=minimax model=... msgs=N tokens=~N` — the token figure is the
+REQUEST's tokens, not the window's. No public MiniMax endpoint reports plan
+usage (all of `/v1/query/*`, `/v1/account/plan`, `/v1/subscription`,
+`/v1/user/usage` return 404). Work it out locally instead:
+
+At the two 429s (2026-10-21 21:00 and 21:30), the trailing 5h window held
+~10.2M and ~9.2M input+output, and ~311M / ~296M including cache-read. So the
+plan threshold is somewhere around 10M tokens per 5h window counting
+input+output (cache-read is likely discounted or excluded — 311M would be a
+very different plan tier).
+
+That makes OUTPUT tokens the thing to cut, and cache-read a strong proxy for
+it: a tick that makes 28 calls instead of 59 cuts both by ~6.9x.
+
+## The paper-trading-heartbeat SKILL.md was 136 KB — now 41 KB, and that is a WIN
+
+**Corrected 2026-10-29.** This section previously claimed the skill's size was
+load-bearing and that shrinking it was a token regression. That reasoning was
+backwards, and the measurement below is what proved it.
+
+The spill threshold is `DEFAULT_RESULT_SIZE_CHARS = 100_000`
+(`tools/budget_config.py:13`), applied to the **serialized** tool result. The
+skill's `skill_view` result serializes to `raw + ~2 KB` of JSON envelope, so a
+136 KB skill crossed it and started spilling to disk on 2026-10-22.
+
+**Spilling does not save tokens. It multiplies them.** Once the result spills,
+the agent gets a 2 KB pointer and then pages the content back in with
+`read_file`, and every page is re-sent as fresh context on every subsequent
+API call. Measured on the trading cron (`cron_46cb844d*`, 1010 sessions):
+
+| Era | Skill size | avg fresh input/fire | avg cache read/fire | avg API calls |
+|-----|-----------|---------------------:|-------------------:|--------------:|
+| Aug–Oct 19 (inlined) | 40–57 KB | 60,317 | 683,705 | 15.7 |
+| Oct 20–27 (spilled) | 136 KB | 191,544 | 4,619,691 | 32.2 |
+
+The spill era cost **3.2× the fresh input** and **6.8× the cache reads**, and
+doubled the API calls. The agent was re-reading the same 136 KB, in pieces,
+over and over.
+
+The fix (2026-10-29): the 107 KB `## Pitfalls` block moved to
+`paper-trading-heartbeat/references/pitfalls.md`, leaving a 66-entry title
+index inline. SKILL.md is now 41,301 chars, which serializes to 43,217 —
+comfortably under the threshold, so it **injects inline as one block** and the
+read_file round-trip disappears.
+
+**The rule:** a skill should be *under* the spill threshold so it injects in
+one piece, not over it. Over the threshold means the agent pays for the content
+repeatedly. Do not treat "it spills to disk" as a savings mechanism.
+
+Two things the size was genuinely load-bearing for, and how they were handled:
+- The pitfall **labels** (`8`, `8a`…`8ay`, `0`…`0q`) are cross-referenced
+  across 8 reference files, a verify script, and the audit log. They were NOT
+  renumbered — every entry moved verbatim, with its label intact.
+- `paper-trading-heartbeat/references/pitfall-labels-and-size.md` and
+  `paper-trading-heartbeat/references/tick-pitfalls.md` own the
+  label-collision table and the measured spillover behaviour. Read them there
+  if you need the detail.
+
+## Other MiniMax endpoints on this host
+
+
+- **TTS** DOES call MiniMax: `~/.hermes/bin/tts-resilient.py` hits
+  `https://api.minimax.io/v1/t2a_v2` with `speech-02-hd`, falling back to Edge
+  TTS. But `voice.auto_tts: false` and there are ZERO `resilient-tts` lines in
+  any log, so it never actually fires. Not a token source.
+- **STT** is local Whisper (`stt.local.model: base`) or OpenAI `whisper-1` —
+  never MiniMax.
+- The token ledger only ever contains `MiniMax-M3.1-Flash`, `MiniMax-M3`, and
+  (from Oct 20) `minimax.io/minimax-m3.1-flash` — text models only.
+

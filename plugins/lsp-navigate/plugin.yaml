@@ -1,0 +1,17 @@
+name: lsp-navigate
+version: 1.0.0
+description: "Code navigation through a real language server: go-to-definition, find-all-references, hover types, and workspace symbols. Hermes' built-in LSP wiring only feeds post-write diagnostics to the model; this plugin exposes the language server's own answers about where a symbol is defined and used."
+author: Demetrius
+license: MIT
+kind: standalone
+platforms:
+  - linux
+  - macos
+requires_hermes: ">=0.23.0"
+provides_tools:
+  - lsp_definition
+  - lsp_references
+  - lsp_hover
+  - lsp_workspace_symbols
+provides_hooks:
+  - on_session_end

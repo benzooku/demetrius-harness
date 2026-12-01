@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Lebenslauf — the user</title>
+<style>
+  @page {
+    size: A4;
+    margin: 1.4cm 1.8cm 0.8cm 1.8cm;
+  }
+  :root {
+    --ink: #1a1a1a;
+    --muted: #555;
+    --rule: #cfcfcf;
+    --accent: #2a4a6b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.42;
+    color: var(--ink);
+  }
+  .header {
+    border-bottom: 2px solid var(--accent);
+    padding-bottom: 8pt;
+    margin-bottom: 14pt;
+  }
+  h1 {
+    font-size: 22pt;
+    margin: 0 0 4pt 0;
+    letter-spacing: 0.2pt;
+  }
+  .header .contact {
+    font-size: 9.5pt;
+    color: var(--muted);
+  }
+  h2 {
+    font-size: 11pt;
+    text-transform: uppercase;
+    letter-spacing: 1.2pt;
+    color: var(--accent);
+    margin: 10pt 0 4pt 0;
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 2pt;
+  }
+  h3 {
+    font-size: 10.5pt;
+    margin: 8pt 0 2pt 0;
+  }
+  .sub {
+    font-size: 9pt;
+    color: var(--muted);
+    margin-bottom: 4pt;
+  }
+  ul {
+    margin: 4pt 0 6pt 0;
+    padding-left: 16pt;
+  }
+  li {
+    margin-bottom: 2pt;
+  }
+  .project-name { font-weight: 600; }
+  .stack-line {
+    margin: 0 0 2pt 0;
+    font-size: 9.5pt;
+  }
+  .award {
+    background: #f5f7fa;
+    border-left: 3px solid var(--accent);
+    padding: 4pt 10pt;
+    margin: 4pt 0;
+    font-size: 9.5pt;
+    line-height: 1.35;
+  }
+  .availability {
+    margin-top: 6pt;
+    padding: 5pt 10pt;
+    background: #f5f7fa;
+    border-left: 3px solid var(--accent);
+    font-size: 9.5pt;
+  }
+  .availability strong { display: block; margin-bottom: 1pt; }
+  table.tech {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 4pt 0 4pt 0;
+    font-size: 9.5pt;
+    line-height: 1.32;
+  }
+  table.tech td {
+    padding: 2.5pt 6pt;
+    vertical-align: top;
+    border-bottom: 1px solid #f0f0f0;
+  }
+  table.tech td:first-child {
+    width: 28%;
+    color: var(--muted);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .lang-row {
+    display: flex;
+    gap: 18pt;
+    margin: 2pt 0 4pt 0;
+    font-size: 10pt;
+  }
+  .lang-row strong {
+    display: inline-block;
+    width: 90pt;
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>the user</h1>
+  <div class="contact">
+    12345 Your City, Your Street 1 · +49 170 0000000 ·
+    <a href="mailto:you@example.com">you@example.com</a> ·
+    <a href="https://www.linkedin.com/in/your-handle">linkedin.com/in/your-handle</a>
+    <br>
+    Ab 01.10.2026: Umzug nach Karlsruhe (Studienbeginn KIT)
+  </div>
+</div>
+
+<h2>Persönliches</h2>
+<ul>
+  <li>Geburtsdatum: 01.01.2000</li>
+  <li>Führerschein: Klasse B</li>
+  <li>Staatsangehörigkeit: deutsch</li>
+</ul>
+
+<h2>Ausbildung</h2>
+
+<h3>B.Sc. Informatik · Karlsruher Institut für Technologie (KIT)</h3>
+<div class="sub">ab Oktober 2026 · Wintersemester 2026/27</div>
+
+<h3>Allgemeine Hochschulreife · Note 1,5</h3>
+<div class="sub">06/2025 · Your School Your City, Berufliches Gymnasium der dreijährigen Aufbauform,
+technische Richtung, Schwerpunkt Informationstechnik · 15 Punkte im Schwerpunktfach</div>
+
+<div class="award">
+  <strong>Auszeichnung:</strong> Abiturpreis der Vector Stiftung
+  (Schwerpunkt Informationstechnik, Schuljahr 2024/25),
+  verliehen von der Vector Stiftung,
+  gegengezeichnet durch das Ministerium für Kultus, Jugend und Sport
+  Baden-Württemberg.
+</div>
+
+<h2>Eigentätigkeit</h2>
+
+<h3><span class="project-name">Eigenentwicklung einer Projektmanagement-Webanwendung</span></h3>
+<div class="sub">2025 – heute · noch in aktiver Entwicklung</div>
+<p class="stack-line">
+  Eigenes Projekt. Umfasst Authentifizierung, Organisationen, Projekte,
+  Aufgaben, Zeiterfassung und eine OpenAPI-Spezifikation.
+</p>
+<p class="stack-line">
+  <strong>Stack:</strong> Elixir/Phoenix, PostgreSQL, Tailwind CSS · TDD-Workflow, automatisierte Tests.
+</p>
+
+<h2>Technische Kenntnisse</h2>
+
+<table class="tech">
+  <tr><td>Programmiersprachen (fortgeschritten)</td><td>Elixir, C++, C, Java, HTML, CSS</td></tr>
+  <tr><td>Programmiersprachen (Grundkenntnisse)</td><td>Python, JavaScript, Ruby</td></tr>
+  <tr><td>Frameworks &amp; Tools</td><td>PostgreSQL, Phoenix, Ruby on Rails, Redis,
+    KI-/Agent-Tools (Hermes, OpenClaw, OpenCode), MS Office, Microsoft Teams</td></tr>
+  <tr><td>Cloud / DevOps</td><td>Docker, Linux-Systeme</td></tr>
+</table>
+
+<h2>Sprachen</h2>
+<div class="lang-row">
+  <div><strong>Deutsch</strong> Muttersprache</div>
+  <div><strong>Englisch</strong> C1 — nachgewiesen durch Abiturprüfung</div>
+</div>
+
+<h2>Kreative Tätigkeiten</h2>
+<ul>
+  <li><strong>Videoschnitt:</strong> privat und als Freelance-Dienstleistung</li>
+  <li><strong>DJ / Producer</strong> als Hobby:
+    <a href="https://soundcloud.com/zook_techno">soundcloud.com/zook_techno</a></li>
+</ul>
+
+<div class="availability">
+  <strong>Verfügbarkeit</strong>
+  Ab 01.10.2026 in Karlsruhe — Werkstudent (15–20 h/Woche), Trainee oder Junior-Position.
+  Mindestens 12 Monate. Remote und vor Ort.<br>
+  <span style="color: var(--muted); font-size: 9pt; margin-top: 2pt; display: inline-block;">
+    Your City, 10. August 2026
+  </span>
+</div>
+
+</body>
+</html>

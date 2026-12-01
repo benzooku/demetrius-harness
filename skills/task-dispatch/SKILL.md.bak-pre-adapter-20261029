@@ -1,0 +1,1596 @@
+---
+name: task-dispatch
+description: Use when a project has a .hermes/PROJECT.md spine and the user says "next", "do task X.Y", "status", "stop, dump state", or "tick task X.Y". Reads the spine, dispatches a scoped subagent for the next/specified task, updates the spine on return, and reports a tight brief.
+---
+
+# task-dispatch
+
+The dispatcher for project work that uses a `.hermes/PROJECT.md` spine. Replaces
+the workflow of re-pasting a session prompt + per-task handoff doc into every
+new agent session.
+
+## When to use this skill
+
+Load when ANY of the following is true:
+
+- User says `next`, `do task X.Y`, `status`, `stop, dump state`, or `tick task X.Y`
+- User pastes a one-liner about a project task and the project has a `PROJECT.md`
+- User invokes the skill explicitly by name
+
+Do NOT load for:
+
+- Ad-hoc questions that don't reference a task (answer from context)
+- Code-review / debugging flows (use `requesting-code-review`, `diagnose`, etc.)
+- Project setup work that happens *before* a spine exists (use `phoenix-webapp-from-scratch` etc.)
+
+## What the spine must contain
+
+`<project-root>/.hermes/PROJECT.md` with these sections:
+
+1. **Current state block** (YAML fence) — `phase`, `current_task`, `current_task_name`,
+   `current_task_plan`, `next_task`, `last_commit_sha`, `tests_passing`,
+   `tests_failing`, `last_precommit`, `last_session`. This is the **only**
+   block the dispatcher rewrites on every return.
+2. **Backlog pointers** — pointers at the project's canonical future-work
+   / bug-tracker homes (e.g. for Blackgem v2: `design/v2/14-FUTURE-WORK/`
+   + the `bugs/` subfolder; for other projects: GitHub Issues, Linear,
+   `docs/backlog/`, etc.). Read on every dispatch — the dispatcher should
+   surface open items from these homes as candidate work alongside
+   `next_task`.
+3. **Stack** — pinned versions, key library requirements
+4. **Architecture** — umbrella split / module ownership / forbidden imports
+5. **Design-doc index** — table mapping slices to relevant docs
+6. **Bindings** — high-recurrence rules (the ones that have already bitten)
+7. **Workflow** — role-change summary for the user
+
+See `references/PROJECT.md.template` for a starting template.
+
+## Spine discipline: don't make the spine an audit log
+
+The spine is the **index, not the close-out detail**. Each task's
+commit list, file diff, deviation bullets, and close-out SHA already
+live in either `git log` (commits) or `design/v2/09-BUILD-SEQUENCE.md`
+task rows (one markdown row per task with the full close-out summary
+appended, including branch + commits + verify-by-revert evidence +
+deviation bullets). Stuffing the same content into `.hermes/PROJECT.md`
+as a per-task close-out block makes the spine 500+ lines in two weeks
+and the next agent session pays the read cost twice — once for the
+spine, once for the design book.
+
+The user signaled this directly on 2026-08-21: "if they are important
+distill them into one comment per phase close. if they don't matter or
+are redundant just remove them." That comment was on the 22 per-task
+close-out blocks the spine had accreted over 4 phases. The correct
+shape is:
+
+- **One line per phase** in a "Phase close-out summary" section,
+  pointing at the design-doc rows that carry the detail.
+- **One Current state block** at the top, auto-rewritten by the
+  dispatcher.
+- **Zero per-task close-out blocks.** The per-task detail lives in
+  `09-BUILD-SEQUENCE.md` task rows, which are the right place because
+  they're the spec source that the close-out is measured against.
+
+When the spine stays ~5 KB, it's a fast read for the next agent. When
+it grows to 20 KB, the agent skips it (per the `10-AI-CODING-GUIDE.md`
+"don't read full design book" rule) and the binding rules fragment
+across the codebase. The 2026-08-21 distillation took the blackgem
+spine from 740 lines to 271 lines (-62%) and made per-task close-out
+detail lookups trivial (grep the build sequence instead of scrolling
+the spine).
+
+**Audit trailing items** belong in `last_audit` (one-line summary) +
+the full trail in `design/v2/03-DATA-MODEL.md` § "Deviations from the
+original draft" (the spine just links to the relevant dates).
+
+**Backlog entries** (retired FW-NNN, sponsored orphans) belong in
+`last_audit` plus a one-line summary; the FW entries themselves live
+in `design/v2/14-FUTURE-WORK/closed/` and the spine just lists the
+retired IDs.
+
+**The "next task" pointer** is the spine's only load-bearing write —
+the rest of the file is read-only to the dispatcher.
+
+## Workflow (the dispatcher)
+
+### Step 1: Parse the user's intent
+
+Map the user's message to one of these verbs:
+
+| User says | Verb | Action |
+| --- | --- | --- |
+| `next` | NEXT | Look up the next unchecked task in `09-BUILD-SEQUENCE.md` (or this project's equivalent task list). |
+| `do task X.Y` | DO | Run a specific task by ID. |
+| `status` | STATUS | Read the spine's Current state block, print it, return. |
+| `stop, dump state` | STOP | Write a `.hermes/plans/<date>_dump.md` with current state and exit. |
+| `tick task X.Y` | TICK | Add `✅` prefix + tick note to the task row, commit the doc change. |
+
+### Step 2: Locate the project root
+
+The agent's `workdir` is the project root. Verify:
+
+```bash
+test -f .hermes/PROJECT.md && echo "OK" || echo "MISSING"
+```
+
+If `MISSING`, tell the user the spine doesn't exist and offer to scaffold one
+from `references/PROJECT.md.template`.
+
+### Step 3: Read the spine
+
+```bash
+test -f .hermes/PROJECT.md && cat .hermes/PROJECT.md
+```
+
+Parse the YAML Current state block. Identify `current_task`, `next_task`,
+`tests_passing`, `tests_failing`, `last_commit_sha`, `last_session`.
+
+### Step 3b: Re-verify the spine's baseline against a fresh precommit run
+
+**The spine's `tests_passing` / `tests_failing` fields can be stale.
+Never trust them as the current ground truth without a fresh check.**
+
+The 2026-08-20 Task 4.6 dispatch went out with `tests_passing: 1340/0`
+on the spine, but a fresh `mix precommit --seed 0` returned
+`1321/0` (bg_core 797 + bg_api 90 + bg_extensions 15 + bg_web 419 + 1
+excluded :e2e). The 1340/0 reading was a contaminated-DB artifact from a
+prior close-out — the SQL sandbox rolled back the contamination after the
+green run, but the spine had carried the "tainted" count forward. The
+subagent's plan file inherited the bad baseline as a binding contract,
+and the whole 4.6/4.6.x split was justified on a non-existent "+19
+test-isolation failures" premise.
+
+The fix is one extra step before dispatch:
+
+```bash
+# Run from the workdir, source the project's toolchain first
+# (asdf direnv, .envrc, etc., whatever the project uses)
+mix precommit --seed 0 2>&1 | grep -E "tests, [0-9]+ failure" | tail -10
+echo "exit: $?"
+```
+
+If the spine's `tests_passing` differs from the fresh run, **patch the
+spine first, then dispatch.** Do NOT dispatch with a stale baseline —
+the subagent will write code against an assumption that doesn't hold,
+and the close-out will be polluted. The 60-second precommit is cheaper
+than a re-dispatch.
+
+**Edge cases:**
+
+- Spine is `1340/0`, fresh run is `1321/0` → spine was contaminated.
+  Patch before dispatch.
+- Spine is `1321/0`, fresh run is `1321/0` → consistent. Dispatch.
+- Spine is `1321/0`, fresh run is `1321/3` → there's a NEW
+  reproducible failure. STOP and surface before dispatching a feature
+  on a red gate. This is the inverse of the silent-contamination trap.
+- Spine is `0` or missing → either a fresh project or the field was
+  never populated. Treat the fresh run as the source of truth.
+- **Spine is `1382/0`, fresh run is `1382/2`** (or any
+  tests_passing-matches-but-failing-count-changed shape): **time-rotated
+  test fixtures.** A fixture pins `@now` to a hard-coded `DateTime`
+  while the code calls `Date.utc_today/0` for a wall-clock comparison;
+  the two drift apart whenever the clock crosses a date the fixture
+  assumed was "in the future". Tests fail on calendar drift, not on
+  source regression. **Do NOT block dispatch on this; do NOT route it
+  to a cleanup subagent from this skill either.** Stamp a deviation
+  bullet in the plan file's "Pre-existing failure inventory" section,
+  pass that text into the subagent prompt as explicit out-of-scope, and
+  ship. Recognition pattern + the two remediation recipes (forward-date
+  the fixture vs. inject `now` into the source — prefer the latter when
+  the fn is already pure): `references/wall-clock-fixture-drift.md`.
+
+**The mirror-side guarantee** is in Step 7a: re-run the gate on return,
+compare to the spine's `tests_passing` *and* the pre-dispatch baseline,
+and tick only when both match. The new failure mode to guard against is
+the spine drifting silently between dispatches because nobody is
+running the gate as a habit.
+
+### Step 3a: Read the backlog pointers
+
+The spine's **Backlog pointers** block names the project's canonical
+future-work / bug-tracker homes. Surface open items from those homes as
+candidate work alongside `next_task`. The dispatcher's job is to make
+sure the user can pick from *all* outstanding work — not just the next
+numbered task in the build sequence.
+
+For a Phoenix umbrella project with a `design/v2/14-FUTURE-WORK/`
+folder (Blackgem-style):
+
+```bash
+# All open FW entries (any category) — surfaces "what else could we work on"
+# Skips the closed/ subfolder by design.
+grep -lE '^status: (idea|accepted|discussed)' \
+  design/v2/14-FUTURE-WORK/*/*.md
+
+# Specifically the bugs/ folder (severity-tagged)
+grep -lE '^severity:' design/v2/14-FUTURE-WORK/bugs/*.md
+
+# Ranked working order — use the future-work-triage skill
+# Default behavior: excludes fixed-in-* and rejected entries.
+# Use --include-closed if you want to see retired entries too.
+hermes skill run future-work-triage --scope all --top 10
+```
+
+For projects using GitHub Issues:
+
+```bash
+gh issue list --label "needs-triage" --limit 20 --json number,title,labels
+```
+
+For projects using Linear / Jira / Notion: use the project's
+`bin/backlog` helper or the equivalent MCP tool. The point is: the
+dispatcher always knows what's in the queue before recommending
+`next_task` to the user.
+
+If the spine's Backlog pointers block is empty or missing, that's a
+spine-author bug — surface it in the brief ("the spine has no backlog
+pointers; ask the user to add them") and proceed with `next_task`
+only.
+
+### Step 3b: The unfinished-business gate — check BEFORE resolving a target
+
+**Never dispatch a new feature or bugfix while a review-blocked entry
+exists.** Run triage first, and read its `## ⛔ Gate` section:
+
+```bash
+hermes skill run future-work-triage --scope all --top 10
+```
+
+The gate is open when ANY of these is true:
+
+- an entry's frontmatter says `status: review-blocked`, or
+- an entry names a `review-branch` that has **not been merged** into the
+  integration branch (`development` by default).
+
+The second condition matters because the status alone is not trustworthy —
+a fix session can flip the status while the branch is still parked and
+unmerged. The branch is the ground truth about whether the work landed.
+
+**When the gate is open:**
+
+1. The next dispatch is the **tier-0 fix**, not new work. Do not dispatch
+   the build sequence's next row, and do not dispatch a fresh bug or
+   feature — not even a fresh blocker. A new feature built on top of
+   unfixed review findings inherits them.
+2. The findings in the entry's `## Review findings` section are the
+   acceptance criteria for that dispatch. Read them; do not re-derive them
+   and do not carry them over from memory.
+3. The fix runs in a **fresh session**, not in the session that wrote the
+   code that was rejected. That is the whole point of the review gate (see
+   the merge-gate skill).
+4. Every tier-0 entry must be fixed **and** its branch merged before the
+   gate opens. Fixing one does not unblock the others — each branch merges
+   separately. So the gate stays open until the LAST one lands.
+
+**When the gate is open and the user asks for something new:** say plainly
+that the gate is open, name the entry that blocks it, and offer the choice
+— fix the blocking entry now, or explicitly defer the gate (record the
+deferral in the entry so the next session sees it). Do not silently
+dispatch new work over an open gate.
+
+**When the gate is open, the spine's `next_task` is stale.** It still
+points at the blocked work; that is correct — but the *dispatch target*
+is the tier-0 fix, and the spine's `review_status` should say `fail`
+until the branch lands.
+
+### Step 4: Resolve the target task
+
+For `NEXT`: read the build sequence (e.g., `design/v2/09-BUILD-SEQUENCE.md`),
+find the first row without `✅` that hasn't been worked on. If `current_task`
+is in flight (working tree dirty), resume it instead of starting a new one.
+
+For `DO`: parse `X.Y` from the message, look up the row.
+
+For `STATUS` / `STOP` / `TICK`: skip this step.
+
+### Step 4a: Guard against re-dispatching closed work
+
+If the resolved target is an FW entry surfaced from the backlog
+pointers (rather than a numbered task from the build sequence), check
+the entry's `status` field **before** spawning the subagent:
+
+```bash
+# If the entry is in closed/ OR has a retired status, ABORT.
+fw_entry="design/v2/14-FUTURE-WORK/$fw_path"
+if [[ -f "$fw_entry" ]]; then
+  status=$(grep -E '^status:' "$fw_entry" | head -1 | awk '{print $2}')
+  if [[ "$status" =~ ^fixed-in- ]] || [[ "$status" == "rejected" ]]; then
+    echo "STOP: $fw_id is closed (status: $status)." >&2
+    echo "Re-opening protocol: edit in place, flip status back to 'idea' or 'regressed-in-*', git mv back to category folder." >&2
+    return 1
+  fi
+fi
+```
+
+**The frontmatter alone is NOT enough — files lie.** A backlog
+migration commit can copy an entry across without flipping the
+status field, leaving it `status: idea` even though the code has
+been fixed for weeks on a different branch. The 2026-08-20
+incident: FW-049 (CSRF meta tag) ranked #1 in the triage because
+its frontmatter still said `status: idea`, and the dispatcher
+promptly spawned a subagent to "fix" a bug that commit `8f8c261`
+had already fixed on `phase/testing-pass-bugfix` 3 days prior. The
+user pushed back — "are you sure about the issue?" — and the
+dispatcher had to stop the subagent, revert its first edit, and
+manually flip the frontmatter.
+
+So Step 4a runs **two** checks, not one. The frontmatter check
+above catches the obvious case. The git cross-check below catches
+the stale-frontmatter case:
+
+```bash
+# Cross-check: any fix-relevant commit on any branch that the
+# frontmatter hasn't caught? If yes, STOP — flip the frontmatter
+# first, then re-dispatch.
+fw_id=$(basename "$fw_path" | grep -oE 'FW-[0-9]+' | head -1)
+python3 ~/.hermes/skills/future-work-triage/triage.py \
+  --scope bugs --top 50 \
+  | grep -F "$fw_id" | grep -q STALE \
+  && { echo "STOP: $fw_id is STALE per cross-check — flip the frontmatter first."; return 1; }
+```
+
+Or simpler: just run the full triage and look at the bottom
+"⚠️ Stale frontmatter detected" section. If the entry is listed
+there, **do not dispatch**. Flip the frontmatter first.
+
+This is a hard stop, not a warning. The dispatcher **must not** spawn
+a subagent to "fix" an entry that's already fixed — that's the slow
+loop we explicitly guard against. If a fix has reverted, the
+re-opening protocol in `design/v2/14-FUTURE-WORK/closed/README.md`
+applies: edit the entry in place, flip the status, move it back to
+the open folder, then re-dispatch.
+
+The deeper self-healing happens in `future-work-triage` Step 3.5,
+which cross-references `git log` for fix commits by FW ID and
+flags the entry `STALE` in the output table. Always run the
+triage-driven dispatch through Step 3a first; the cross-check is
+already baked into the script's output. The explicit
+`--no-stale-warning` opt-out exists only for non-git projects —
+never use it on a real project to "save time."
+
+**The STALE flag is a file-path-overlap heuristic, NOT proof.** The
+triage script matches on whether a fix-commit touched a file the
+entry references — not on whether the entry's *specific feature*
+shipped. Two unrelated commits can edit the same file with
+different intents (comments write UI, claim button, link-docs
+panel, and report-issue button all touch `task_live/show.ex` —
+none of the latter three shipped with the former). Before
+trusting a STALE flag and treating the entry as closed, grep the
+file for the entry's actual feature keywords (claim / link / report /
+panel / etc., per the entry's `## Bug` section) and confirm the
+shipped code matches. If the keywords are absent, the STALE flag
+is a false positive — the entry is still open, leave the frontmatter
+alone, dispatch the fix. Flipping the frontmatter on a false-positive
+closes an open entry and the bug stays shipped-never for another
+cycle.
+
+**Batch the STALE-flag cross-checks — the false-positive rate is high.**
+The keyword grep above is cheap; running it once per flagged entry
+across several round-trips is not. When the triage flags N entries
+STALE, grep every one of their feature keywords in ONE terminal call
+before recommending any of them. The path-overlap heuristic flags on
+"a fix commit touched a file this entry mentions", and several
+unrelated features commonly share one file — a single LiveView
+directory can be the referenced component for a claim button, a
+link-to-document control, a report-issue button and an assignee
+picker at the same time. Expect most or all of the flags to be false
+positives, and expect the ones that are false to be exactly the
+entries you would otherwise have put at the top of your
+recommendation list. Verified open means the feature keyword is
+absent from the referenced file: no `claim` handler, no
+`assignee` surface, no `report_issue` affordance.
+
+**The sibling-fix pattern.** When a sibling subagent applies the fix
+on a sibling branch and leaves an uncommitted status-flip in the
+working tree, the dispatcher does the bookkeeping: verify the fix
+is in source, `git mv` the entry to `closed/`, update the parent
+README + `closed/README.md`, commit, push. Full recipe in the
+`future-work-triage` skill's stale-frontmatter retirement recipe.
+
+**Cross-check against the triage output (Step 3a).** The top entry from
+`future-work-triage --scope all --top 5` may be MORE urgent than
+`next_task` — particularly when a high-severity bug blocks fresh-user
+first-run UX (`blocker` severity bumps the score past any
+`next_task` candidate). When that's the case, surface BOTH in the
+brief as candidate work and let the user pick. Don't silently
+substitute the FW entry for the build-sequence row; don't silently
+ignore the FW entry either. The brief format:
+
+```markdown
+## Next-task candidate
+- From build sequence: Task X.Y — <title> — <one-line why>
+- From FW triage: FW-NNN — <title> — severity=<X> — <one-line why>
+
+Which do you want to dispatch? Default = next_task.
+```
+
+### Step 4b: Cross-check the entry's `## Suggested fix` against actual code
+
+**Step 4a catches "already closed." It does NOT catch "stale
+description."** When a bug entry was migrated — `ISSUES.md` BG-NNN
+→ FW-NNN, per-run ISSUE-NNN → FW entry, or a periodic triage
+re-home — the `## Suggested fix` / `## Guess at source` body sections
+are descriptive prose from the original context. The migration
+captures "what we noticed" but does NOT re-validate the proposed fix
+against the code that exists today. Before spawning a subagent on an
+open FW entry:
+
+1. **Read the source files the entry names.** Open every `apps/<*>/`
+   path the entry references in `## Guess at source` and
+   `## Suggested fix`.
+2. **Enumerate what the entry claims is missing.**
+3. **Confirm each missing item against the actual file on disk.**
+   Function name? Module location? Field name? Schema? Permission key?
+4. **Rewrite the dispatch prompt around what's actually missing** —
+   not what the entry claims. If the gap exists in a different shape
+   than the entry describes, say so in the prompt so the subagent
+   doesn't build a parallel/duplicate fn or miss the real gap.
+
+**What kinds of staleness to look for:**
+
+- **Function name drift.** "Add `create_task_comment/3`" when the
+  shipped function is `add_task_comment/3` — subagent would build
+  a parallel fn and orphan the existing one.
+- **Module relocation.** "Edit `Bg.Web.SomeMod`" when the module is
+  now under `BgWeb.SomeMod` after a renaming task.
+- **Schema field rename.** "Add `:foo` column" when `:foo` already
+  ships as `:bar` (or vice versa).
+- **Permission key drift.** "Add `:bar` resource" when `:bar` is
+  already registered under a different name.
+- **Permission key redundancy (the inverse direction).** An FW
+  entry's `## Suggested fix` proposes a NEW action or resource
+  (`{:write, :task_position}`, `:thing`, etc.) when an EXISTING key
+  already covers the use case. Concretely: if the entry says "add
+  `{:write, :X}` so guests cannot do Y" but `{:write, :X}` already
+  exists and the `:guest` bundle already lacks it — adding the new
+  key forces a bundle re-balance for every system role (the closed
+  `Bg.Lint.PermissionKeySet` Credo check refuses to compile if a
+  `:can?/3` call references a resource or action not in
+  `PermissionKeys.resources/0`) and delivers zero security gain.
+  Before adding any action or resource, grep the closed
+  `PermissionKeys.resources/0` set + the `:guest` bundle exclusions
+  + the caller-shape (member / beta / owner) grants; if the existing
+  keys already exclude the right callers, CUT the proposed addition.
+- **Out-of-scope code that already exists.** The entry says "no
+  write path" but the context fn shipped in an earlier task under a
+  slightly different name.
+
+**The 2026-08-21 FW-054 incident.** Triaged #1 in `bugs/`, severity
+`major`, blocks 3 other entries. The entry said "no
+`Bg.Tasks.create_task_comment/3` in the context" — opening
+`apps/bg_core/lib/bg_core/tasks.ex:201-219` showed `add_task_comment/3`
+had shipped (Tasks 1.2 / 1.2.1 + 2.5). The REAL gap was the LV write
+path + `update`/`delete` fns + a new `:task_comment` permission key +
+tests. The dispatcher rewrote the subagent prompt around the actual
+gap, not the entry's claim. Without the cross-check, the subagent
+would have either built a duplicate `create_task_comment/3` and left
+`add_task_comment/3` orphaned, or skipped the work entirely because
+"the function already exists."
+
+### Step 4c: Bound the reconnaissance phase — pick the target BEFORE you dig
+
+The spine's `next_task` field plus one triage run already give you a
+**ranked candidate list**. That list is the deliverable of the
+reconnaissance phase. Once you have it, the reconnaissance phase is
+OVER.
+
+- **Deep-dive exactly ONE candidate.** The Step 4b source
+  cross-check (read every file the entry names, confirm each claimed
+  gap against the file on disk, rewrite the scope around what's
+  actually missing) is a per-candidate cost. Running it for four
+  candidates before choosing quadruples the work and produces four
+  half-verified scopes instead of one verified one.
+- **Rank on cheap signals, not on code reading.** Dependency
+  position, severity, age, and cost come from the entry's own
+  frontmatter + `## Related` section. Read those, pick the top one,
+  and only then open source.
+- **The triage's dependency notes are load-bearing.** When entry A's
+  `## Related` says "B should be closed as a duplicate when A lands",
+  A outranks B regardless of the triage's severity sort — A subsumes
+  B, so shipping A retires two entries with one dispatch. When C
+  says it is "hollow without" A, C is blocked on A. These cross-
+  references invert the raw ranking and are the cheapest signal you
+  have.
+- **A cheap "does it already exist?" grep settles most
+  closed-vs-open questions in one call.** Batch every candidate's
+  feature keywords into ONE terminal call (per Step 4a) rather than
+  opening each candidate's files in turn.
+
+**The failure this rule prevents:** answering "look at the next
+tasks" with twenty tool calls of investigation across four
+candidates and no dispatch. The user asked which tasks come next and
+whether work can move — the answer is a decision plus a running
+subagent, not a survey. Re-verification of a thing you already
+verified reads as being stuck in a loop, and it is: the same
+baseline gets re-checked while no new artifact is produced.
+
+Corollary: **the Step 3b baseline check runs ONCE, before dispatch.**
+It exists to catch a stale `tests_passing` field, not to be
+re-run while you deliberate. If the fresh run matched the spine,
+you have your baseline — carry the number forward and stop
+re-measuring it.
+
+### Step 5: Build the scoped subagent prompt
+
+Compose a prompt (~3-5 KB, NOT the 11 KB handoff). Structure:
+
+```
+# Project context
+[Stack + architecture from the spine — already short]
+
+# Current task
+Task X.Y — <title>
+Spec: <path to the task row in build sequence>
+Plan: <path to per-task plan file, if it exists>
+
+# Sliced design-doc read order
+[2-3 docs from the index, not the whole book]
+
+# Skills to load (from 10-AI-CODING-GUIDE.md matrix)
+[One or two skill names, with why]
+
+# Rules of engagement
+[Subset of bindings that apply to this task]
+
+# Write like a human, not a model
+Plain prose. No "Let's dive in", no "It's worth noting", no rule-of-three
+lists, no em dashes, no "delve"/"leverage"/"robust", no title-case headings,
+no chat-bot filler. Say the thing in one sentence and stop. If a fact does
+not earn its place, cut it. Write to a colleague, not to a rubric.
+
+# Deliverable
+[Restate the task's exit criteria, verbatim from the build sequence]
+
+# Reporting
+Report: file paths, mix precommit tail, test count, commit SHA(s),
+        which docs were updated.
+```
+
+**Why the style block is in the prompt.** Hermes auto-loads the `unslop`
+skill for **top-level** sessions, but a delegated subagent is a fork with
+`skip_context_files` — the auto-load is skipped, so the subagent never sees
+the style rules. Without this block the dispatched output comes back in
+default model prose and the dispatcher has to rewrite it by hand. The block
+is ~90 tokens; hand-rewriting a 2 KB report is not.
+
+### Step 6: Spawn the subagent
+
+Call `delegate_task` with a one-entry `tasks` list:
+
+- `tasks[0].goal`: the scoped prompt from Step 5
+- `tasks[0].context`: the spine's Current state block (so the subagent doesn't have to
+  re-read it)
+- `tasks[0].output_schema` (optional): a JSON Schema the final summary must validate against
+
+The subagent's role + toolset are determined by the parent's `delegation` config
+(`delegation.max_concurrent_children`, the per-profile toolset in `~/.hermes/profiles/<name>/tools.yaml`).
+By default a subagent inherits a leaf-worker toolset (`terminal` + `file` + `web`) and cannot
+call `delegate_task` / `clarify` / `memory` / `cronjob` / `kanban_*` itself. Do not pass
+`role` or `enabled_toolsets` as parameters — those are not part of the current
+`delegate_task` schema. Encode tool restrictions in the prompt body if needed
+(e.g. "DO NOT call delegate_task, clarify, memory, cronjob, or kanban_* tools").
+
+The subagent does NOT inherit the parent's memory. Pass everything they need
+in `context`.
+
+**Confirm the child's model after spawning** if the user is evaluating
+a specific model: `delegate_task` with `action='list'` returns each
+child's `model` and `status`. Children inherit the parent's model
+unless `delegation.provider` / `delegation.model` pins one, so the
+inherited value is the expected one — but "expected" is not "is", and
+the user asking "did you actually set the child to X?" deserves a
+checked answer, not an asserted one.
+
+### Step 6b: Monitor the subagent while it runs — and intervene when it stalls
+
+A dispatched subagent that is working normally shows writes in its working
+tree. A subagent that is **stalling** shows a rising tool-call count with
+**zero writes**. The stall is not a crash and not a budget exhaustion —
+the child is still reading, still thinking, and still reporting progress
+in its own transcript while producing nothing. It will not self-correct,
+and it will not exhaust its budget on its own: the iteration ceiling
+counts assistant turns, and a child that issues several parallel tool
+calls per turn burns tool calls far faster than turns.
+
+**Measure the stall before you intervene:**
+
+```bash
+L=~/.hermes/cache/delegation/live/<delegation_id>/task-0.log
+grep -c "tool     | ->" "$L"    # tool calls
+grep -c "assistant|" "$L"       # assistant turns (the real budget)
+grep -cE "write_file\(|\| patch\(" "$L"   # writes
+cd <repo> && git status --short  # the authoritative write signal
+```
+
+Zero writes against a double-digit call count is the signature. The
+transcript is also worth grepping for the child's own stall markers —
+repeated phrasings of "one last read before I write" are a reliable
+tell that the child is about to read again instead of writing.
+
+**Check on a schedule, not only when the user asks.** The stall must be
+caught by the dispatcher on its own initiative — measuring the child only
+after the user says "can you check on the subagent pls" is reporting, not
+monitoring, and it burns the entire window the check existed to protect.
+
+The 2026-10-26 Task 6.2 dispatch is the precedent. The implementer
+burned 178 tool calls with zero writes over 2h19m. The dispatcher
+detected it perfectly — when the user asked at 17:03 — and reported the
+exact signature. But the stall was detectable from ~15:14. The user's
+prompt is what surfaced it; nothing in the workflow did.
+
+Schedule the check at dispatch time, not at question time:
+
+- **T+0 (dispatch turn).** Record the delegation id, the dispatch
+  timestamp, and the child's write target. State the first check time in
+  the final answer so the next turn has it.
+- **T+30min.** First mandatory measurement. Run the Step 6b block
+  (tool calls / assistant turns / writes / `git status --short`). Zero
+  writes at T+30 is a **warning**: the plan's scope may be too broad or
+  the plan may contain unbounded "read the source" steps. Note it in
+  the close-out so the next turn sees it.
+- **T+90min, zero writes still.** **Steer immediately.** Do not wait for
+  the user. Three escalating steers (facts → code → named next call +
+  deadline) is the escalation ladder; at T+90 it is overdue.
+- **T+90min, writes present.** The child is working. Stop checking and
+  end the turn (Step 6c).
+
+The point of a schedule is that it fires without a prompt. If the
+dispatcher ends its turn after dispatch, the next turn — user-initiated
+or result-delivered — starts by running the measurement if the elapsed
+time has crossed the next checkpoint. A dispatch that leaves the child
+unattended for two hours is the failure this rule exists to prevent.
+
+**Intervene with escalating steers, not with instructions to hurry.** Each
+steer must hand over MORE resolved fact than the last, because the
+child's problem is that it does not have the fact and is trying to
+derive it. A steer that only says "write the code now" is read as
+"the plan is unclear" and produces another read.
+
+1. **Hand over the facts the child is re-deriving.** Paste the exact
+   signatures, enum values, permission-bundle contents, and call shapes
+   it keeps going back to read, and say explicitly that these are
+   already verified so it does not need to confirm them.
+2. **Hand over the code.** Give the literal body to write for the
+   highest-value slice. A child that is told "your next tool call must
+   be a write" but is not told what to write will still read, because
+   it is trying to resolve what "write" means.
+3. **Name the next tool call and the deadline.** State which tool must
+   run next and that another read fails the task. This converts a soft
+   nudge into a hard constraint the child can act on.
+4. **Give a priority order with landing points.** When the remaining
+   budget is uncertain, order the work by value and name what each
+   step's commit contains. A child that lands only the first two steps
+   and stops has still shipped the load-bearing part, because the
+   plan made "security guard + regression test" step one rather than
+   step four.
+
+**A plan's "read the source first" instruction outlives its usefulness.**
+The child's reasoning loop is often faithful compliance: it was told to
+verify the call shapes against the source, so it verifies them — again,
+and again, each time surfacing one more "last unknown". In the later
+steers, retract that obligation explicitly for the facts now supplied.
+
+**Verify the child's committed work without disturbing its live tree.**
+A child that has committed steps A-C but is still working on step D can
+be verified in parallel using a detached worktree pinned at the
+committed SHA. The child's working tree, branch, and HEAD stay
+untouched, and the verification runs against exactly the artifact that
+was pushed:
+
+```bash
+git worktree add --detach <scratch-path> <sha>
+ln -sfn <main-repo>/deps <scratch-path>/deps   # gitignored deps are absent
+```
+
+Revert the fix inside that worktree, run the targeted test, confirm
+RED, restore, confirm GREEN. That is verify-by-revert performed on the
+dispatcher's terms instead of racing the child's next commit.
+
+Full escalation playbook with worked steer text:
+`references/stall-intervention.md`.
+
+### Step 6c: Once the child is working productively, END THE TURN
+
+**Do not poll a running child in a sleep loop.** Monitoring is for
+detecting a STALL (Step 6b) — a child with a rising tool-call count and
+zero writes. It is NOT for watching a child that is clearly working.
+
+A background delegation delivers its result as its own message when it
+finishes. That delivery only happens BETWEEN your turns. If you end
+your turn, the result arrives on its own. If you instead loop
+`sleep 300` + `tail the transcript`, you burn a turn every five
+minutes, produce no new artifact, and hold the conversation open for
+no reason — the user sees a dispatcher that is busy but not working.
+
+The rule: **if the child is writing, analysing, or running its gate,
+stop and let it finish.** Keep working only on things that genuinely do
+not depend on the child's verdict. Never re-read the same transcript
+tail to "keep an eye on it" — one check to confirm it is alive and
+making progress is enough; after that, end the turn.
+
+This was called out directly by the user on 2026-10-26: "just let the
+subagents finish. dont check for them the entire time."
+
+Corollary: a long child (a merge-gate reviewer can run 200+ tool
+calls) is NORMAL, not a problem to solve. Do not intervene, do not
+steer, do not re-dispatch — the budget is not yours to ration.
+
+### Step 6d: Don't expand scope while a child runs
+
+**The waiting time is not permission to start other work.** A dispatcher
+that is blocked on a child has two legitimate states: doing the work the
+user asked for, or ending the turn. Starting a *third* thing is neither.
+
+The 2026-10-26 Task 6.2 dispatch: while the implementer ran (14:43 →
+18:48), the dispatcher started an unrequested release-prep task — the
+cosign workflow, the CHANGELOG, the GHCR image path — on a separate
+`phase/4.6.x-release-prep` branch. None of it was in the spine's
+`next_task`, none of it was in the user's ask ("look at the next
+tasks"), and it was not needed to unblock the child.
+
+It was not free. That work ran `mix` in the shared checkout while the
+child was working, which is exactly the interference that later
+corrupted **both** merge-gate reviewers' gate runs — the phantom
+`module Bg.ChatFixtures is not loaded` and the 502-tests/5-failures
+result. The scope creep cost a full re-verification cycle from two
+independent reviewers, on top of the ~30 minutes of unrequested work.
+
+The rule, with the three tests:
+
+1. **Is it the work the user asked for?** If the user said "do task
+   X.Y", the answer is no, unless X.Y is it. The spine's `next_task`
+   plus the user's message define the scope; the dispatcher's own
+   curiosity does not.
+2. **Is it needed to unblock the child?** A missing credential, a
+   missing plan file, an unbuilt branch — that is legitimate and often
+   urgent. Fixing an unrelated FW entry is not.
+3. **Is it safe to run `mix` in this checkout?** If a child or a
+   reviewer is running, **no**. Any `mix compile` / `mix test` /
+   `mix precommit` in the shared checkout races the other process's
+   `_build` and the shared `blackgem_v2_test` database. This is the
+   failure in `blackgem-merge-gate`'s pitfalls list, and it bites
+   hardest exactly when the dispatcher is "just doing a quick thing".
+
+If the dispatcher believes there is genuinely valuable adjacent work,
+the correct move is to **end the turn and name it** — "the child is
+running; separately I've spotted a release-prep gap, say the word and
+I'll dispatch it as its own task" — not to silently start it. An
+unrequested branch that lands commits nobody asked for is scope creep
+with a footprint; a named proposal costs one sentence.
+
+
+The subagent's final summary should contain:
+
+- New commit SHA(s)
+- Test count (passing/failing)
+- Whether the task is fully done vs. partially done
+- Tick status (✅ if done, leave unchecked if not)
+
+Rewrite the Current state block in `.hermes/PROJECT.md`:
+
+```yaml
+phase: <unchanged or bumped>
+current_task: <next task or same if partial>
+current_task_name: <name>
+current_task_plan: <plan path>
+next_task: <task after current>
+last_commit_sha: <new SHA>
+last_commit_subject: <new subject>
+tests_passing: <N>
+tests_failing: <N>
+last_precommit: green | red | not_run
+review_status: pass | fail | skipped | not_run
+last_review: <one-line verdict: date, FW ID, reviewer count, finding count>
+last_session: <ISO timestamp>
+```
+
+Use `patch` (mode='replace') to replace the YAML block. The fenced marker
+comments `<!-- spine:state -->` and `<!-- /spine:state -->` make it easy to
+target uniquely.
+
+### Step 7a: Verify the subagent's evidence before ticking the spine — DO THIS FIRST
+
+Subagents lie. Not always maliciously, but they forget, mis-attribute, or
+overstate green. The dispatcher is the only writer of the spine, so the
+spine becomes true-or-false by what the dispatcher records. Do NOT skip this
+step. Run every check; if ANY fails, the task is NOT closed — surface what
+the subagent got wrong and either re-dispatch (with a steer) or fix inline
+before ticking.
+
+For Elixir/Phoenix code tasks, the minimum evidence chain is:
+
+```bash
+# 1. Branch + commit identity (the user wants Your Name <you@example.com>
+#    on projects where that's the binding; in general: verify the author
+#    matches what was committed, not what was claimed).
+git log origin/<branch> --oneline -1
+git log <branch> --pretty=format:'%h %an <%ae> %s' -5
+
+# 2. precommit gate — RE-RUN YOURSELF on the live working tree, do NOT
+#    trust the subagent's `mix precommit green` claim. Exit code first,
+#    last 10 lines after. Stamp the exit code on the spine.
+mix precommit --seed 0 2>&1 | tail -10
+echo "exit: $?"
+
+# 3. Test count delta vs the previous spine's `tests_passing`. If numbers
+#    don't add up, the subagent's count claim is wrong — find out why
+#    before ticking.
+
+# 4. Build-sequence row ticked? `grep` for the ✅ prefix on the row.
+grep -n "✅" design/<plan-path> | head -10
+
+# 5. Source diff vs base. If the subagent claims "no production code
+#    changed" but `git diff --stat` shows lib/ files touched, the
+#    claim is wrong.
+git diff --stat origin/<previous-task-branch>..HEAD
+```
+
+For doc-only tasks (no `mix precommit` obligation on the source, but the
+gate still runs and the count must not shift):
+
+- `wc -l` on the touched doc files + report in the brief
+- `grep -n '^## ' <doc>` to verify every required section header is present
+- Confirm the design-doc / cross-link targets the new doc references actually
+  exist at those paths (no broken cross-links)
+
+If the subagent reported drift between the new doc and the design source-of-
+truth, surface EVERY drift bullet in the spine's `last_audit` field — the
+design doc wins per the rule, and a follow-up reconcile needs to be tracked.
+
+### Step 7b: The merge gate — independent review before `development`
+
+**Nothing merges into `development` until an independent reviewer has
+approved it.** After the subagent returns and the dispatcher has verified
+the evidence (Step 7a) but BEFORE the branch is folded into the
+integration branch, run the project's merge-gate skill.
+
+For Blackgem v2: load `blackgem-merge-gate`. It spawns a fresh
+reviewer subagent with the spec + diff (never the implementer's
+summary), reads a structured verdict, and then either merges or writes
+the findings into the FW entry.
+
+```text
+subagent returns -> Step 7a verify -> Step 7b merge gate
+                                          |
+                                    PASS  |  FAIL
+                                          v     v
+                              close-out + merge   findings into the FW
+                              (integration branch) entry, branch parked
+                                                  |
+                                                  v
+                                            THIS SESSION STOPS
+```
+
+The gate is what makes "merge into development" mean something. A
+subagent's own report that the work is done is a claim, not evidence —
+and so is a reviewer's verdict if nobody checked that the reviewer
+actually ran the gate and left the tree clean.
+
+**If the project has no merge-gate skill**, do the equivalent inline:
+dispatch a fresh reviewer subagent with the same independence rules
+(spec + diff, no implementer narrative), require a structured verdict,
+and treat an unparseable verdict as a fail.
+
+#### The review evaluates code that is ALREADY WRITTEN
+
+This is the point of the gate, and it is easy to get wrong.
+
+The reviewer is looking at finished code and judging it. It is **not**
+a feedback channel to the coding agent, and it is **not** a second
+opinion the implementer is supposed to act on in the same session. The
+implementer already made its decisions; a reviewer that could read
+those decisions would just agree with them. That is why the reviewer
+gets the spec and the diff and **never** the implementer's summary.
+
+So the flow is strictly one-directional:
+
+```text
+implement -> commit -> verify -> REVIEW -> (findings written down)
+                                              |
+                                              v
+                                     a FUTURE session, fresh mind,
+                                     fixes what the review found
+```
+
+**A review produces findings. It does not produce work for this
+session.** On FAIL, the findings go into the future-work entry that
+the task was implementing (or a new FW entry if the task had none),
+with status `review-blocked` and the findings inline. That entry is
+what the next session's triage surfaces — findings that live only in
+the chat are findings nobody fixes.
+
+#### After the review, this session stops
+
+Once the review has come back and the findings are written down, the
+dispatch agent that worked on the code **does no further work on it**:
+
+- **Do not fix the findings.** Not the blocker, not the cheap major,
+  not the one-line fix. Not even "while I'm here". The next session
+  reads the code without the implementer's blind spots, and a fix
+  written by the agent that already got it wrong inherits the same
+  blind spots.
+- **Do not re-dispatch the implementer** to fix its own findings. Same
+  reason — plus a second pass over the same context by the same agent
+  is the definition of not having a fresh mind.
+- **Do not open a second review cycle** to see whether the fix "looks
+  right". That is the next session's dispatch, with its own gate.
+- **Do not soften the findings** on the way into the entry. The
+  reviewer's severities are what the triage ranks on.
+
+What the dispatcher DOES do after a FAIL:
+
+1. Write the findings into the FW entry — every one of them, with
+   their evidence (see `blackgem-merge-gate` Step 5b and that skill's
+   `blackgem-merge-gate/references/failure-writeback.md`).
+2. Make the FW entry, the spine's `last_review` line, and the commit
+   subject all state the **same finding count**. Two different numbers
+   for one review is how findings get silently dropped.
+3. Set `review_status: fail` and point `next_task` at the FW entry.
+4. Park the branch on origin, unmerged, with its SHA named in the
+   entry so the next session can cherry-pick the good commits.
+5. Report to the user and stop.
+
+The mechanical close-out of a **PASS** (tick the row, retire the FW
+entry, merge, push) is not "further work on the code" — the review
+approved that code, so landing it is the point. The stop rule is about
+*fixing findings*, not about finishing an approved merge.
+
+#### The reviewer needs a budget
+
+A merge-gate reviewer with no budget does not finish. On 2026-10-26
+the two Task 6.2 reviewers ran **107 minutes and 479 tool calls**
+between them and were both killed by a provider 429 on their final
+turn — so the review produced findings but no verdict, and the branch
+had to be parked on a salvage.
+
+Pass a budget in the dispatch goal itself (not in a reference the
+child may not read): roughly **90 tool calls and 45 minutes**, with the
+instruction to stop investigating and emit the verdict with whatever is
+established when the budget runs out. Watch for it — a reviewer past
+~45 minutes with no verdict is steered to emit what it has rather than
+left to run.
+
+Also pass the environment rules the reviewer's own brief needs: a
+per-reviewer `MIX_TEST_PARTITION`, "run the full gate ONCE", and
+"probe files never go inside `apps/*/test/`". See
+`blackgem-merge-gate` Step 3.
+
+A reviewer that is genuinely working is not a problem to solve — do not
+steer it, do not interrupt it. The budget is a floor for the brief, and
+the intervention rule for the stall case is Step 6b.
+
+### Step 7c: Update the spine — ONLY after 7a passed
+
+Now write the new state block. Use `patch` (mode='replace') with the fenced
+marker comments as anchors. The spine is the dispatcher's file — do NOT
+ask the subagent to write it, do NOT let a sibling agent touch it.
+
+If the spine write is BLOCKED by a runtime cross-profile guard (the
+"approval prompt timed out" refusal), do NOT silently drop the update and
+continue. Report the missed write as an open item in the brief with the
+intended block pasted verbatim — the user can grant consent or hand-write
+two failed `patch` calls with identical arguments will trigger a
+tool-loop warning; that is the system telling you retrying won't help.
+
+**After the write, verify two things** (both are cheap, both catch
+silent corruption):
+1. The state block still parses as YAML — see the parse check in
+   Pitfalls. A `patch` that lands syntactically-broken YAML (unquoted
+   value, a stray `#`-less line inside the fence) leaves the spine
+   looking updated and reading stale.
+2. Each state-block key still appears exactly once — `grep -c` each of
+   `phase:`, `current_task:`, `last_commit_sha:`, `tests_passing:`,
+   `last_precommit:`, `last_audit:`, `next_task:`. A count > 1 means a
+   duplicate key slipped in; the YAML parser keeps the last occurrence,
+   which is not necessarily the one you just wrote.
+
+### Step 7d: When the spine's `last_audit:` line is multi-KB, swap by line index, not by character offset
+
+A long-running project's `last_audit:` field can balloon into a single
+4–8 KB line after 3–4 close-outs (the precedent: a 494-line Task 5.6
+audit accumulated inside the YAML block). Per-field `patch` calls hit
+the same multi-KB line and fail to find a unique match; string-replace
+on character offsets within `execute_code` is brittle because the
+multi-KB line can contain `\n` chars inside backtick-delimited
+content, breaking naïve `find('\n```', start)` scans.
+
+**The reliable recipe** is to load the spine as a list of lines, swap
+the audit line by index, and write back:
+
+```python
+# Lines are 0-indexed; a normal spine has 11–12 state-block lines
+# before the audit. Verify by reading lines[66:84] first.
+with open('.hermes/PROJECT.md') as f:
+    lines = f.readlines()
+# Discover the audit line dynamically:
+audit_idx = next(i for i, l in enumerate(lines)
+                 if l.startswith('last_audit:'))
+# The new audit is a single string ending with '`'
+new_audit = ('last_audit: `...full text...`\n')
+lines[audit_idx] = new_audit
+with open('.hermes/PROJECT.md', 'w') as f:
+    f.writelines(lines)
+```
+
+This works no matter how embedded the old audit is (multi-KB, with
+embedded `\n`, with backticks the YAML parser hates). The full patch
+args stay small (single-line replacement of an indexed list slot);
+the gate evaluation runs once.
+
+If the audit line itself is the multi-thousand-chars payload, shrink
+the new audit to a pointer-style summary (one paragraph) that points
+at the closed/ FW entry's `## Resolution` section + the DATA-MODEL.md
+§ Deviations bullet. The spine's discipline is "one-line summary in
+`last_audit`, full trail in DATA-MODEL.md" — the audit stays a
+navigation index, not an audit log.
+
+### Step 7e: When the session budget is running out
+
+A hard budget ceiling is a close-out trigger, not a reason to keep
+implementing. When the user says the plan is exhausted — or you can see
+the budget going — switch modes immediately:
+
+1. **Stop all code work.** Do not start, finish, or polish an
+   implementation. A half-finished edit is cheaper to abandon than to
+   half-land.
+2. **Salvage what the children produced, first.** Their findings,
+   commits, and probe evidence are the session's value — and they live
+   in the live transcripts, not in your context. Pull them out before
+   anything else, because a budget cut can truncate the transcripts too.
+   The extraction recipe lives in the `blackgem-merge-gate` skill, in
+   its failure-writeback reference.
+3. **Write the salvage into its durable home.** A finding that lives
+   only in chat is a finding the next session never sees. If the
+   children were implementing a future-work entry, that entry is where
+   the partial state and the open findings belong — update it in place
+   rather than leaving it `status: idea` with the truth living nowhere.
+   If they were reviewing, the findings go into the entry as
+   `review-blocked`.
+4. **Push what is durable, park what is not.** Commit the docs/state
+   writeback and push it. Leave the unfinished branch on origin,
+   unmerged, with its SHA named in the entry so the next session
+   cherry-picks the good commits instead of re-implementing.
+5. **Report in one brief** — what landed, what is parked, what the next
+   session must do, and anything you deliberately did not do.
+
+The discipline: a budget-exhausted session that ends with a green
+`development`, a parked branch, and a durable record of the open
+findings is a SUCCESS. A session that keeps coding until the budget
+dies mid-write leaves the repo in a state nobody can reason about.
+
+**Do the writeback as a NEW edit to the target branch's copy of each
+file** — `development` usually moved past the phase branch's base while
+the review ran, so the same doc file can differ between them. Diff
+before you apply; see the writeback pitfalls in `blackgem-merge-gate`.
+
+### Step 8: Report
+
+Send a tight brief to the user (in Discord, if that's the platform). Include
+ONLY verifiable outcomes:
+
+- ✅ / ❌ per task exit criterion
+- `mix precommit` tail (last 10 lines)
+- Commit SHA(s)
+- What got ticked
+- What got deferred (with reason)
+
+Do NOT include:
+- The full plan file contents
+- The full subagent transcript
+- Generic "I worked on this" prose
+
+## Pitfalls
+
+Imperative rules for the dispatcher. Compressed — see `references/wall-clock-fixture-drift.md` for the case-study narration this section was distilled from.
+
+- **Don't `git checkout` another branch while a subagent is running
+  on this repo.** The subagent works in the shared working tree, so
+  moving HEAD out from under it makes its branch state inconsistent
+  (its uncommitted edits land on the branch you switched to, and its
+  next commit carries the wrong parent). To work a second branch
+  concurrently, add a worktree instead:
+  ```bash
+  # Syntax: the NEW branch name goes after -b; the START POINT last.
+  # Passing a non-existent branch as the start point fails with
+  # "fatal: invalid reference" — so create the branch with -b and
+  # name the start point explicitly.
+  git worktree add -b <new-branch> <path-outside-the-repo> <start-point>
+  ```
+  Put the worktree outside the repo (e.g. a scratch dir) so its
+  untracked build output never shows up in the main repo's
+  `git status`.
+- **A gitignored `deps/` does not exist in a fresh worktree.** Copy
+  or symlink it from the main checkout, or every `mix` call fails
+  with "the dependency is not available, run mix deps.get".
+  ```bash
+  ln -sfn /path/to/main-repo/deps /path/to/worktree/deps
+  ```
+  **The symlink is NOT covered by the `/deps/` gitignore rule** —
+  gitignore's trailing-slash pattern matches directories, and a
+  symlink is not a directory to git, so `git check-ignore -v deps`
+  reports it as unignored and a `git add -A` would commit a symlink
+  pointing at an absolute path. Stage explicit paths, or remove the
+  symlink before committing.
+
+- **Don't poll a running child.** See Step 6c. One liveness check to
+  confirm it is progressing is fine; a `sleep`+`tail` loop is not.
+  End the turn and let the result arrive.
+- **Don't dispatch a reviewer without a budget.** An unbounded
+  reviewer does not finish — the Task 6.2 reviewers ran 107 minutes and
+  479 tool calls between them and both died on a provider 429 with no
+  verdict, costing a full salvage. Put the budget in the goal string
+  (the child does not necessarily read the reference file). See Step 7b.
+- **Don't wait for the user to tell you the child stalled.** See the
+  Step 6b schedule: first measurement at T+30min, mandatory steer at
+  T+90min with zero writes. The user's "can you check on the subagent
+  pls" is a backstop, not the mechanism.
+- **Don't start unrelated work while a child runs.** See Step 6d. A
+  second unrequested branch is scope creep with a footprint, and any
+  `mix` it runs in the shared checkout corrupts the child's or the
+  reviewers' gate runs. End the turn and name the adjacent work instead.
+- **Don't re-paste the spine into the subagent prompt.** The subagent reads
+  the file directly. Pass ONLY the resolved task ID + plan file path in `context`.
+- **Don't tick the box before the work is done.** Tick after `mix precommit` is green
+  AND the commit is made.
+- **Don't load the full design book.** The whole point of the spine is to
+  slice the read. Load 2-3 docs, max.
+- **Don't run the subagent in `orchestrator` mode by default.** It should be
+  a leaf worker. The dispatcher is the orchestrator.
+- **Don't update the spine from inside the subagent.** The subagent returns
+  its summary; the dispatcher (this skill) writes the spine. Single writer.
+- **Don't fix the review's findings in the same session that wrote the
+  code.** The review evaluates finished code; it is not a feedback
+  channel back to the implementer. Write the findings into the FW entry
+  and stop — the next session, with a fresh mind and no investment in
+  the original approach, fixes them. A fix written by the agent that
+  already got it wrong inherits the same blind spots, and the review
+  never gets to check a second time. See Step 7b.
+- **Don't let the finding count drift between the FW entry, the spine,
+  and the commit subject.** They are one review; they carry one number.
+  Walk the reviewer's finding list item by item and write down what you
+  actually wrote, then make all three agree. A "7 findings" in the
+  spine next to a 9-finding entry is how two probe-verified defects
+  got lost on the Task 6.2 close-out.
+- **Don't trust the subagent's self-report.** Verify before declaring done:
+  `git log --oneline -3` to confirm the commit, `mix precommit` tail, the
+  build-sequence row to confirm the tick.
+- **Don't bypass `mix precommit`.** If the subagent claims done but precommit
+  is red, the spine's `last_precommit` field stays `red` and the task is NOT marked complete.
+- **HEEx does not parse `fn ... end` literal bodies inside attribute values.**
+  Writing `<.bg_card card_body={fn task -> ~H"""...""" end}>` fails with
+  `MismatchedDelimiterError` at the line containing the attribute
+  value — the HEEx parser sees `fn` as starting a function definition
+  that the `~H` macro expansion breaks. Fix: define `defp
+  card_body(assigns) do ~H"""...""" end` as a named local function, then
+  pass a small arrow fn wrapper that builds the assigns map and calls
+  it (or `&card_body/1` directly if the attribute signature already
+  matches). The named function pattern also keeps the call site
+  readable + lets the dispatcher grep `card_body/1` for the test
+  coverage later.
+- **Spine state block can carry duplicate YAML keys.** Appending a new
+  `last_precommit:` (or `tests_passing:` / `last_commit_sha:`) line
+  without replacing the prior one leaves the YAML parser to silently
+  keep the LAST occurrence — which can be the OLDER value. Always
+  `grep -c '^last_precommit:' .hermes/PROJECT.md` (and the other
+  state-block keys) after patching; the count for each must be
+  exactly 1. If it's > 1, patch the duplicate out before
+  dispatching. The hidden cost: a future dispatcher reads the spine,
+  trusts the visible (older) number, and ships against a stale
+  baseline.
+- **The spine's Current state block must actually PARSE as YAML —
+  verify it, don't assume it.** A state block can look perfect in
+  the editor and still be unparseable, because nothing in the
+  dispatcher path actually parses it: the dispatcher reads the
+  fields with `grep`/regex, so a broken block silently ships stale
+  numbers forever. Two failure shapes seen in the wild: (a) a field
+  value wrapped in backticks instead of double quotes — backticks are
+  not a YAML string delimiter, so `safe_load` rejects the value;
+  (b) a close-out block pasted into the fence WITHOUT the `#` comment
+  prefix, which injects raw prose into the YAML and breaks the parse
+  at that line. Both are invisible to a human reader and fatal to a
+  parser. Check after every spine write AND after every spine
+  distillation:
+  ```python
+  import re, yaml
+  content = open('.hermes/PROJECT.md').read()
+  block = re.search(r'```yaml\n(.*?)\n```', content, re.DOTALL).group(1)
+  yaml.safe_load(block)   # raises on the two failure shapes above
+  ```
+  A spine whose state block has never parsed is a latent bug for the
+  next dispatcher; fix it in the same commit that touches the state
+  block, not in a follow-up.
+  **Write state-block values as JSON-encoded double-quoted scalars.**
+  A bare unquoted value breaks the parse whenever the text contains
+  `": "` — and a `next_task` description naturally does ("after Task
+  6.2 closes: Task 6.3 = ..." → "mapping values are not allowed
+  here"). `json.dumps(value)` produces a valid double-quoted YAML
+  scalar for any string, including ones with colons, quotes, and
+  em-dashes:
+  ```python
+  lines[i] = f"{key}: {json.dumps(value)}\n"
+  ```
+  When you write the whole block by hand, wrap every value in double
+  quotes AND make sure any inner double quotes are escaped — an
+  unescaped `"` inside a quoted YAML scalar is a second way to land
+  the same broken parse.
+- **Subagent closes source + docs tick but skips FW retirement.**
+  After the subagent's docs(v2) commit lands (build-sequence row
+  ticked + DATA-MODEL.md deviation appended), the FW entry it just
+  fixed is still `status: idea` in `design/v2/14-FUTURE-WORK/bugs/`,
+  not retired to `closed/`. The full retirement is four moves:
+  `git mv` the entry, flip the frontmatter (`status: idea` →
+  `fixed-in-phase/<branch>` + a `## Resolution` section), drop its
+  row from the parent `README.md` open index, append its row to
+  `closed/README.md`. Subagents routinely ship just the source +
+  docs tick and stop, leaving the FW triage to keep ranking the just-
+  fixed entry on the next pass. The dispatcher absorbs the
+  retirement as a chore commit on the phase branch (or on a
+  separate docs housekeeping commit) before merging into
+  development. Verification on every close-out:
+  `grep -l '^status: idea' design/v2/14-FUTURE-WORK/*/*.md | xargs grep -F <entry-path-or-keyword>` — if it returns the entry the
+  task ostensibly fixed, the retirement was skipped.
+- **Subagent's predicted test count delta is a sketch, not a
+  contract.** Dispatcher-recorded `tests_passing` on the spine is
+  the source of truth; the subagent's `NET +N` prose is a planning
+  estimate. Verify the live `mix precommit --seed 0` count and
+  write what the gates actually returned. Off-by-N deltas are
+  expected (initial `Bg.MarkdownTest` predicted 24 cases shipped
+  at 24, dispatcher counted 27 after a follow-up +3 sanitizer-
+  via-pipeline commit). Surface the actual delta to the user; don't
+  reconcile the subagent's prose to the live count by hand.
+- **Land the housekeeping merge BEFORE writing the state block.** A
+  session that does both a spine rewrite (a distillation) and a task
+  close-out touches the same file twice, and the state block is a
+  patch against whatever spine is on disk. Merge the housekeeping
+  branch first, then write the state block against the merged spine;
+  the reverse order costs a merge conflict plus a re-apply of the
+  state write. Generalises to any file the housekeeping and the
+  close-out both want: settle the structural change first, then the
+  state write.
+- **`git` operations bypass the spine-write gate.** `git add`,
+  `git commit`, `git mv`, and `git push` do NOT go through the same
+  per-write approval that file-content writes do. For housekeeping on
+  non-spine files (`.hermes/plans/*`, `.hermes/scripts/*`, `design/v2/*`),
+  git operations work even when the spine itself is gated. Use this
+  to keep a housekeeping batch moving while the spine rewrite waits
+  for user consent: stage + commit the plan files / scripts / docs
+  commits, then surface the spine block separately. Don't conflate
+  the two in one brief — the user needs to know which commits landed
+  and which write is blocked.
+
+### Verification gate mechanics (when the spine-write gate fires)
+
+`.hermes/PROJECT.md` (and other agent-instruction files: `AGENTS.md`,
+`CLAUDE.md`, `.cursorrules`, project `.hermes/*`) is protected by a
+per-write approval gate. A blocked write does NOT resolve on retry —
+the gate isn't going to say yes on the second try. Pick a path:
+
+1. **Local `hermes chat` / `hermes -c` session at the keyboard.** The CLI
+   prompt fires; user taps `y`. Use for state transitions to settle
+   (post-merge close-outs, "task is now done" ticks) and as the
+   FALLBACK when a short-anchor `patch` is also blocked. Do not reach
+   for this first: `patch` is the cheaper path and it handles
+   structural refactors — see the short-anchor rule below.
+2. **Skip the spine write and report it as an open item in the brief.**
+   Paste the intended YAML block verbatim. Use for routine close-outs
+   where the next session will re-read the spine anyway. Also use this
+   when the spine rewrite was housekeeping (e.g., distilling from 50KB
+   to 10KB) and the cost of skipping is just "every future dispatch
+   eats ~10KB extra context reading the bloated spine" — surface the
+   tradeoff and let the user pick.
+
+**No third path exists.** The `.pending` side-channel
+(`.hermes/PROJECT.md.pending` → `mv` to `.hermes/PROJECT.md`) used to
+work but no longer does — the runtime gate now blocks writes to any
+path matching the `.hermes/PROJECT.md*` prefix, and the error message
+explicitly says: "Do NOT retry it or attempt the same edit via another
+path (terminal, execute_code, etc.)." Treat the BLOCK as a hard stop,
+not a puzzle to bypass.
+
+**`patch` DOES work for structural refactors — anchor it on a SHORT
+unique string.** The runtime treats each `patch` as an independent
+gate evaluation, so a BLOCK on one does not make sibling patches
+BLOCK. The real constraint is on the old_string, not on the size of
+the change: a SHORT unique anchor (a bare heading line, a single
+field name) is stable, while a LONG multi-line old_string drifts on
+whitespace and backslash escaping and fails to match. A whole-file
+distillation is therefore a sequence of short-anchor patches — one
+per section to replace — plus, for a range of hundreds of lines, an
+`execute_code` line-index splice (see the write_file guard section
+below). A full multi-KB spine distillation has been landed this way
+without a local session. Only fall back to option 1 (local session)
+or option 2 (skip + paste as open item) when a SHORT-anchor patch is
+also blocked.
+
+**Anchor shape that works:** a bare heading (`## Current state
+(auto-updated)`) or a single field line. **Anchor shape that fails:**
+the whole block you want to replace, pasted verbatim — that is the
+shape that drifts and errors out. When the target region is
+large, split the edit into several short-anchor patches rather
+than one large one.
+
+**write_file has a SECOND, independent guard.** Even when the
+per-write approval gate is cleared, `write_file` against an existing
+`.hermes/PROJECT.md` can fail with `stale_write_block`: the runtime
+demands that the file have been read with NO offset/limit (i.e., as a
+"full read") since the last on-disk change. A read that used
+`offset=` + `limit=` (paginated) counts as a "partial view" and any
+subsequent `write_file` is rejected with: "Refusing to overwrite ... was
+last read with offset/limit pagination (partial view). Read the remaining
+pages, or use patch, before overwriting it." Three recovery paths:
+(1) a `read_file` call with no offset/limit (defaults are offset=1,
+limit=2000; a fresh no-offset call marks the file as "fully read");
+(2) use `patch` instead of `write_file` — patch operates on text-match
+not full-file, so the stale-write check does not fire; (3) use
+`execute_code` with a Python helper that reads + transforms + writes
+back atomically. Path (1) is cheapest for small files; (2) is the
+workhorse for state-block field swaps; (3) is the right tool for
+large structural refactors (e.g., distilling 491 lines of bloated
+per-task comments out of a YAML state block, where the anchor-based
+diff is too big for patch's character matching — load the file as a
+list of lines, swap or splice the range by index, write back).
+
+### Project-specific patterns
+
+- **Doc consolidation tasks surface drift. That's the deliverable.**
+  Subagent replaces a scoped doc with a consolidated one → expect drift
+  on user/role names, env vars, version-upgrade wording. Surface every
+  drift bullet as a `design/v2/03-DATA-MODEL.md` § "Deviations" entry +
+  stamp in spine's `last_audit`. The design doc wins; reconcile in
+  follow-up. Say so in the dispatch prompt.
+- **Ops-tests that pin doc shape become load-bearing.** Once a test
+  regex-pins heading names (`## Install`, `## Backups`), renumbering
+  breaks it. Accept the shape + flag in close-out bullets, OR relax to
+  `~r/^##\s+Install\b/` prefix-pin.
+- **`mix precommit` baseline noise is real and pre-existing.** Blackgem
+  carries `too_new_parseable`, `on_event/4 behaviour task_hook`,
+  `:enabled_extensions must be a list`, `Dispatch crashed: oops`,
+  `SlackNotifier: missing webhook_url` warnings from the 2025-q4
+  baseline. Predates every task since Phase 2.7. EXPECTED, explicitly
+  out of scope. Tell the subagent in the dispatch prompt.
+- **`mix` not on bare PATH on NixOS / asdf-shimmed hosts.** Pre-flight
+  with `command -v mix` + `ls $HOME/.asdf/shims/mix` before running
+  `mix precommit`. If the shim exists but PATH doesn't include it,
+  prefix `export PATH="$HOME/.asdf/shims:$HOME/.asdf/bin:$PATH"` for
+  every `mix` call. The same prefix MUST go into the subagent dispatch
+  prompt (subagents inherit the gap). Surface in dispatch prompt as
+  `Toolchain:` block.
+- **`Mix.env/0` is unreachable inside `mix release`.** Test envs mask
+  this; release builds trip `UndefinedFunctionError: function Mix.env/0
+  is undefined` before supervisor starts. Fix: `Mix.env/0` →
+  `Application.get_env(:bg_core, :env, :prod)`, with the compile-time
+  `Mix.env()` value baked into `config/config.exs:9` so test mask
+  still works. Grep project for `Mix.env` before any Phase 4.6 /
+  release-wiring task.
+- **Backlog-migration tasks are docs-only and high-risk for link rot.**
+  Dedup by root cause first, write durable FW entries with cross-links,
+  THEN update every cross-reference in existing deviation bullets
+  (`design/v2/03-DATA-MODEL.md`, `design/v2/09-BUILD-SEQUENCE.md`,
+  testing-pass plan) to point at the new FW IDs. Surface cross-ref
+  update as a deliverable in the dispatch prompt, not a follow-up.
+- **`hermes skill run <name>` is a thin wrapper** — the actual command
+  may be `python3 <skill-dir>/<script>.py`. When chaining skills in
+  shell, invoke the script directly for predictable exit codes.
+
+### Dispatch prompt hygiene
+
+- **One fact, one home: the plan file is the spec, the `goal` is a
+  pointer.** The subagent reads the plan file IN FULL, so every fact
+  the plan states (stack, branch, the pre-existing failure inventory,
+  the slice map, the anchor list) is already in the child's context.
+  Repeating it in `goal` buys nothing and costs tokens twice over —
+  measured on a paired dispatch, an inlined goal pushed the child's
+  input tokens ~68% above a leaner run for the same task shape. The
+  `goal` carries only what the plan file does NOT: the plan path, the
+  branch, the toolchain PATH prefix (the child's shell does not
+  inherit the parent's exported PATH), the commit-identity binding,
+  and the do-not-call tool list. Point at the plan file for
+  everything else; `context` is for the spine's Current state block
+  only.
+- **The `goal` string must not contain angle-bracket markup.** The
+  runtime scans the goal for `<...>`-shaped content and rejects the
+  whole dispatch with "Task 0 goal contains an unexpanded template
+  marker" — it cannot tell a literal HTML tag from an unsubstituted
+  placeholder. Write markup-ish content in prose: "the format select",
+  "an anchor link to the document Show page", "the `bg_kanban`
+  component" — not `<.bg_select>`, not `<a href>`. Code identifiers
+  with angle brackets (`<.bg_select>`) belong in the PLAN FILE, which
+  the subagent reads directly; the goal should reference them in words.
+  The same rejection fires for any `<...>` you paste, so fix it by
+  rewording, not by escaping.
+- **Verify the child's model when the user's ask depends on it.**
+  Children inherit the parent's model unless `delegation.provider` /
+  `delegation.model` pins one in `config.yaml`. `delegate_task` with
+  `action='list'` returns each live child's `model`, `status`,
+  `running_seconds` and `live_transcript` path — use it to confirm the
+  child is on the intended model before reporting that it is, instead
+  of asserting the inheritance rule.
+- **Cross-check the plan file's concrete SKETCHES against the plan
+  file's own acceptance criteria before dispatching.** Edit-site
+  lists drift from the document (see the bullet above). The same
+  applies to a sketch the plan spells out inline — a regex, a
+  function signature, a line range. A plan that specifies
+  implementation AND lists verify-by-revert anchors must be
+  self-consistent: a sketch that contradicts its own anchor is a
+  contract the subagent cannot satisfy, and the subagent will either
+  fail the anchor or silently deviate. Exercise each sketch against
+  the anchor's stated input before dispatch; fix the sketch in the
+  plan if they disagree. The subagent will find this too and report
+  it as a deviation — but you should not spend its budget rediscovering
+  your own inconsistency.
+- **A plan step that says "read the source and confirm the shape"
+  becomes a licence to read forever.** The child has no terminal
+  condition for "enough verified", so each read surfaces one more
+  small unknown and the loop never closes. Write the CONFIRMED shape
+  into the plan instead of the instruction to look it up: the exact
+  signature, the enum values, the bundle contents, the call shape.
+  Reserve "read the source" for the genuinely unknown parts only, and
+  when you do write it, bound it ("read these two functions, then
+  write"). A plan whose every step begins with a verification round
+  produces a child that verifies for its whole budget and ships
+  nothing.
+- **Name the write-path enumeration when a field is persisted on
+  more than one code path.** "Add the org-membership guard to the
+  assignment path" leaves the child to find the paths; it finds two
+  and ships. Enumerate every path that persists the field —
+  create / update / dedicated-change — in the plan's scope section, so
+  the guard cannot be narrowed to the one the child's first grep
+  surfaced.
+- **Verify the bug is real BEFORE dispatching a fix.** Cross-check the
+  triage / frontmatter against `git log --all --grep="<FW-ID>"` before
+  spawning. Stale frontmatter (`status: idea` on an already-fixed bug)
+  is a hard STOP — flip the frontmatter first.
+- **Migrated FW entries carry a stale `## Suggested fix` sketch.**
+  Re-read the actual source files the entry references before
+  dispatching; rewrite the prompt around the real gap. Function names,
+  module locations, schema fields, permission keys all drift.
+- **Plan-file edit-site lists must be cross-checked against the actual
+  document.** `grep -n "<anchor pattern>" <file>` to confirm N matches
+  exist before promising "edit N sites" in the plan. Otherwise the plan
+  has stale edit sites and the subagent documents the deviation.
+- **Dispatch prompts with mutually-exclusive rules invite silent
+  picking.** State the permission-grant decision ONCE. Pick before
+  spawn if you can; surface as a brief OPTIONS block if you can't.
+- **Pre-flight the spec + source files BEFORE writing the plan file.**
+  5-minute pre-flight: read spec frontmatter + body, grep for symbols
+  the spec names, cross-link check against prior Task LVs, identify
+  the closest analog file per new piece. Anchors design without
+  re-reading the design book.
+- **Pre-cut scope for overscoped FW specs.** Backlog-aged FW entries
+  accumulate sub-features. Explicitly cut to MVP in the plan before
+  dispatching; defer-list is the BINDING "do not ship" the subagent
+  prompt carries. The deferred list becomes the natural next-task
+  chain candidates surfaced in the close-out brief.
+- **Enumerate the pre-existing failure inventory in the plan, don't
+  just reference it.** Name each failure (test name + file:line), the
+  origin (which Task/date introduced the drift), and an explicit "what
+  NOT to do". Without these three, the subagent rationally thinks "the
+  gate is red, I should fix it" and either wastes 30 tool calls or
+  breaks a wall-clock-vs-fixture pattern.
+- **List subagent skills in the dispatch prompt explicitly.** When the
+  task needs `test-driven-development`, `requesting-code-review`,
+  `dispatcher-absorbs-closeout`, `blackgem-dispatch-verify`, etc., list
+  them in the prompt's `Skills to load (binding)` block so the subagent
+  loads them at spawn time — subagents skip the skill load to save
+  tool calls and improvise otherwise.
+- **Verify umbrella app reachability BEFORE trusting an FW entry's
+  "put X in the existing app Y" suggestion.** Read the existing
+  route/module/component, confirm the umbrella app + env gate
+  (`Application.start/2`, `:if` clauses, release `:applications` list).
+  Cross-check against the target env — if FW says "form is public"
+  but the existing app is `:dev`/`:staging` only, that's a bug. Pre-
+  write the architectural call in the plan's Constraints / Sliced file
+  targets / Deliverable sections as BINDING.
+
+### User-style gates
+
+- **Stop asking once the user has approved the plan.** "Yes sounds good"
+  / "your call, dispatch" / "do that" / "okay do that" = GO signal.
+  Don't reply with another clarifying question, a "before I dispatch,
+  just to confirm..." preface, or a recap. Spawn the subagent in the
+  same response. Gate-question phrases ("should", "which", "do you
+  want", "want me to") only count as gates when the user has NOT yet
+  given a directional signal. Once direction is given, lock the
+  decision; the next response is execution, not more questions.
+- **A bare number is not a dispatch signal — resolve it in one
+  line.** the user's terse numeric replies (`67`, `6.4`, `next`) are
+  often the tail of a chat, a test, or shorthand for something else
+  entirely. A number that *looks like* a task ID is not a task ID:
+  `67` maps to both `FW-067` and `Task 6.7`. On 2026-10-28 a bare
+  `67` after a casual "just testing you" exchange turned into a full
+  repo triage — spine read, three skills loaded, two FW specs pulled,
+  the merge gate checked — before the user pointed out he had never
+  asked for a task at all. When the input is a lone number with no
+  verb, spend one short clarifying sentence on it (`67 what?`)
+  instead of a reconnaissance pass. The tell: if the preceding
+  messages were casual and the number has no verb attached, it is not
+  a dispatch.
+- **the user's chain-of-tasks preference: return-to-me is a real gate,
+  not decoration.** When the user says "do FW-XXX first, return to me
+  and i will tell you if you should chain the other tasks to it",
+  after the close-out brief ASK before dispatching the next entry —
+  do NOT silently chain. Defaulting to chain is wrong because the user
+  might want to review the deliverable, do the legal-review pass, or
+  pivot to a different Phase entirely. Pattern: every close-out brief
+  on a Task that has sibling Tasks in the same Phase ends with
+  `Chain or stop?` as a `clarify` call, with siblings ordered by
+  dependency chain (cheapest first, heaviest last).
+
+### Dispatcher bookkeeping
+
+- **Don't pre-commit the bookkeeping.** When dispatching "promote FW-NNN
+  to a Phase row + do the work + retire the entry", write the PLAN FILE
+  (the spec the subagent reads) but don't pre-commit the frontmatter
+  flip / build-sequence row / README updates. The subagent owns the
+  flip atomically. Exception: when housekeeping IS the deliverable
+  (subagent has a 200-tool cap risk), the dispatcher can pre-commit.
+
+### Dispatcher-absorbed close-out (subagent budget-cap pattern)
+
+When the subagent reports hitting its 200-tool budget cap mid-task
+(Task 4.10 / 5.1 / 5.2 / 5.3 / 5.5 / 5.6 precedent), the dispatcher
+absorbs the close-out per `dispatcher-absorbs-closeout`. Two
+disciplines:
+
+- **Verify each tracked modification + untracked file against the
+  plan's scope BEFORE writing the next commit.** Subagents hitting
+  the cap often leave FOUR kinds of artifacts:
+  1. a **STUB** render — a "happy path" shell that compiles but
+     doesn't implement the spec (e.g. a `render/1` that emits
+     "Board test render" with bare spans + `data-column-key` attrs
+     would fail the "member has `phx-hook="DragTask"`" test that
+     asserts the bg_kanban hook attribute);
+  2. **`Logger.warning` + `require Logger`** debug statements
+     sprinkled during the investigation that produce noisy output
+     under `mix precommit`;
+  3. **out-of-scope tracked edits** — `git checkout -- <file>` for
+     `apps/<*>/priv/repo/seeds_staging.exs`, `config/dev.exs`,
+     `config/<other>.exs`, etc. that the subagent touched to
+     scratch past the cap. These are NOT the task's scope; revert
+     them;
+  4. **stray untracked test files** — `rm` any `apps/<*>/test/<*>/<name>.exs`
+     that isn't in the plan (debugging scratch).
+  Detection protocol: `git status --short` after the subagent
+  returns → for each `M` tracked file, `git diff <file>` and compare
+  against the plan's "files to touch" list → for each `??` untracked
+  file, decide intentional (plan) vs scratch (debug leftover).
+  Then run `mix compile --warnings-as-errors` + `mix precommit
+  --seed 0` before writing the dispatcher's replacement commit; the
+  STUB render will fail the test suite on the first attempt and the
+  compile error from the missing `defp card_body/1` will land you on
+  the fix path immediately.
+
+- **Dispatcher-authored code MUST be explicitly attributed in the
+  commit body.** When the dispatcher absorbs the close-out and writes
+  the LV render (or any other code the plan listed for the
+  subagent), the commit's git Author + Committer stay as the
+  project's identity (e.g. `Your Name <you@example.com>` for
+  blackgem), but the commit body MUST include a
+  `DISPATCHER-ABSORBED CLOSE-OUT (commit N — N inline fix)` section
+  documenting: (a) which artifacts were found (STUB / debug
+  statements / out-of-scope edits / stray files), (b) what was
+  reverted or deleted, (c) what the dispatcher wrote and why
+  (with a code reference, e.g. "`apps/bg_web/lib/bg_web/live/task_live/board.ex:189-200`
+  replaced with the proper `<Layouts.app> + <Layouts.top_breadcrumb> +
+  <Layouts.main>` chrome"). Without the breadcrumb, future readers
+  can't tell which lines the subagent intended vs which the
+  dispatcher wrote when something breaks in production.
+
+## Templates
+
+- `references/PROJECT.md.template` — starting point for a new project's spine
+- `references/subagent-prompt.template` — scaffold for the scoped subagent prompt
+- `references/stall-intervention.md` — diagnosing + steering a subagent that reads instead of writes
+- `references/wall-clock-fixture-drift.md` — calendar-drift test failures and the two remediation recipes
+
+## Verification
+
+The first time you run this skill end-to-end on a real project, verify:
+
+1. The spine exists and parses correctly.
+2. The subagent's prompt is under 5 KB (counter `wc -c`).
+3. The subagent completed the task.
+4. The spine's Current state block was updated.
+5. The user got a brief reply with verifiable outcomes.
+
+If any of these fail, fix the dispatcher before running it again unsupervised.

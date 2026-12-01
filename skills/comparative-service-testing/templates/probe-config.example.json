@@ -1,0 +1,37 @@
+{
+  "query": "german milf",
+  "control_query": "zzqxwvunlikelyterm991",
+  "sites": [
+    {
+      "name": "ExampleTube",
+      "url": "https://example.com/video/search?search={query}",
+      "control_url": "https://example.com/video/search?search={control}",
+      "id_regex": "data-video-vkey=\"([^\"]+)\"",
+      "title_regex": "<a[^>]+title=\"([^\"]{10,120})\"",
+      "count_regex": "([\\d,]+)\\s*Results",
+      "variants": [
+        {
+          "label": "hd",
+          "url": "https://example.com/video/search?search={query}&hd=1"
+        },
+        {
+          "label": "sort-views",
+          "url": "https://example.com/video/search?search={query}&sort=most-viewed"
+        }
+      ]
+    },
+    {
+      "name": "ExamplePathGrammar",
+      "url": "https://example.org/search/{query_path}",
+      "id_regex": "data-eid=\"([^\"]+)\"",
+      "title_regex": "<a[^>]+title=\"([^\"]{10,120})\"",
+      "count_regex": "([\\d,]+)\\s*Results",
+      "variants": [
+        {
+          "label": "hd",
+          "url": "https://example.org/search/{query_path}/hd"
+        }
+      ]
+    }
+  ]
+}

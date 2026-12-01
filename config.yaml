@@ -1,0 +1,81 @@
+model:
+  default: MiniMax-M3.1-Flash
+  provider: minimax
+  base_url: https://api.minimax.io/anthropic
+  api_mode: anthropic_messages
+agent:
+  execution_guidance:
+    - gpt
+    - codex
+    - grok
+    - deepseek
+    - kimi
+    - qwen
+    - glm
+    - mimo
+    - mistral
+    - muse
+  max_turns: 400
+  run_budget_seconds: 10800
+  verbose: false
+  reasoning_effort: medium
+  disabled_toolsets:
+    - browser
+    - camofox
+goals:
+  max_turns: 40
+verification_budget:
+  max_tool_calls_per_turn: 40
+  max_build_runs_per_turn: 8
+  models:
+    - gpt
+    - codex
+    - grok
+    - deepseek
+    - kimi
+    - qwen
+    - glm
+    - minimax
+    - mimo
+    - mistral
+    - muse
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  memory_char_limit: 2200
+  user_char_limit: 1375
+  nudge_interval: 10
+  provider: honcho
+  flush_min_turns: 6
+skills:
+  auto_load:
+    - unslop
+    - ponytail
+    - act-dont-verify
+    - harness-continuity
+  disabled: []
+delegation:
+  max_iterations: 400
+  reasoning_effort: medium
+  oneshot_max_children: 4
+  provider: minimax
+  model: MiniMax-M3.1-Flash
+gateway:
+  multiplex_profiles: true
+  profile_routes:
+    - name: lena-lane
+      platform: discord
+      chat_id: '1563323660050366595'
+      profile: lena
+      bot_profile: default
+known_plugin_toolsets:
+  webhook:
+    - camofox
+_left_core_scoped:
+  - camofox
+plugins:
+  enabled:
+    - camofox
+  disabled: []
+_left_core_installed:
+  - camofox

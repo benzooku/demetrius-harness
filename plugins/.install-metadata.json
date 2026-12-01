@@ -1,0 +1,14 @@
+{
+  "camofox": {
+    "catalog": {
+      "name": "camofox",
+      "pin": "f814c83d070944b376f16b20379867d64cef3d4b",
+      "repo": "https://github.com/NousResearch/hermes-official-plugins",
+      "sha": "f814c83d070944b376f16b20379867d64cef3d4b",
+      "tier": "official"
+    },
+    "pinned": true,
+    "revision": "f814c83d070944b376f16b20379867d64cef3d4b",
+    "source": "https://github.com/NousResearch/hermes-official-plugins#camofox"
+  }
+}

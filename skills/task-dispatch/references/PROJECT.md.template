@@ -1,0 +1,112 @@
+# <Project Name> — Project Spine
+
+> Single source of truth for project state. The agent reads this; you don't
+> paste prompts anymore. State block is auto-rewritten by the dispatcher on
+> every task return. ~5 KB on purpose.
+>
+> **What this file IS:** current state + the binding rules that have already
+> bitten us + a pointer map into the design book.
+>
+> **What this file IS NOT:**
+> - Not a replacement for your session-prompt doc (if you have one — point
+>   at it here).
+> - Not a replacement for per-task plan files in `$PLAN_DIR/`.
+> - Not a copy of the design book — the book is the source of truth, this
+>   file is the index into it.
+
+---
+
+## Identity
+
+- **Project:** <one-line description>
+- **Repo:** `<absolute path>`
+- **Owner:** <name> · collaborates with <agent name>
+- **Design source of truth:** `<path to design docs>` → <N> numbered docs
+- **Working architecture:** <top-level module / app structure>
+
+## Current state (auto-updated)
+
+<!-- spine:state — the dispatcher rewrites this block on every return -->
+
+```yaml
+phase: <1>
+phase_name: <"... ...">
+current_task: <X.Y>
+current_task_name: <"...">
+current_task_plan: <$PLAN_DIR/<date>_task-X-Y.md>
+next_task: <X.Z>
+next_task_name: <"...">
+last_commit_sha: <short_sha>
+last_commit_subject: <"...">
+working_tree: <clean | dirty>
+tests_passing: <N>
+tests_failing: <N>
+last_precommit: <green | red | not_run>
+last_session: <YYYY-MM-DD HH:MM UTC>
+```
+
+<!-- /spine:state -->
+
+## Stack (locked)
+
+- <Lang version pin>
+- <Framework version pin>
+- <Database etc.>
+
+## Architecture (binding)
+
+- <Module / app split>
+- <Forbidden imports / boundaries>
+
+## Design-doc index (read on demand, do not load-by-default)
+
+| Slice you're working on | Read first |
+| --- | --- |
+| **Phase / task pointer** | `<path to build sequence>` |
+| **Anything touching data / schemas** | `<path to data model>` |
+| **...** | **...** |
+
+## Bindings (the ones that have bitten us — rest lives in the design docs)
+
+These are the rules that have *already* produced a fix-and-retry loop or a
+silent regression. The full discipline set lives in `<path to session-prompt>`
+— read it once per task-type. What's here is the *high-recurrence subset*:
+
+1. <rule #1>
+2. <rule #2>
+3. <rule #3>
+...
+
+For the rest (workflow, deliverables, what-NOT-to-do, stuck protocol), see
+`<path to session-prompt>`. The dispatcher reads it once per task-type
+change; the agent doesn't need to re-read it every prompt.
+
+## Workflow (the new one)
+
+### Role change
+
+Your one-liners now:
+
+- `next` → run the next unchecked task in `<build sequence>`
+- `do task X.Y` → run that specific task
+- `status` → print the current state block, no edits
+- `stop, dump state` → worker writes a plan file and exits without committing
+- `tick task X.Y` → manually tick the box (e.g., after you finish locally)
+
+You no longer paste the session prompt. You no longer paste the handoff. The
+agent reads this file.
+
+### What the dispatcher does
+
+The dispatcher (a Hermes skill at `~/.hermes/skills/task-dispatch/`) does:
+
+1. Reads this file.
+2. Resolves the target task from the build sequence.
+3. Reads the per-task plan file at `$PLAN_DIR/<date>_task-X-Y.md` (if exists).
+4. Computes the skill set for this task.
+5. Spawns a `delegate_task` subagent with a scoped prompt.
+6. On return, rewrites the Current state block in this file.
+
+## Phase exit criteria
+
+<copy from build sequence>
