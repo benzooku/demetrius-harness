@@ -1,0 +1,7 @@
+name: verification-budget
+version: 1.0.0
+description: "Bounds redundant verification. Rewrites the open-ended verification mandate in the rendered system prompt, and blocks re-reading a file you just wrote or re-running a command whose output you already have."
+author: hermes
+requires_hermes: ">=0.21.5"
+provides_hooks:
+  - pre_tool_call

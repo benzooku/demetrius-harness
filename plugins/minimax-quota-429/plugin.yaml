@@ -1,0 +1,3 @@
+name: minimax-quota-429
+version: 1.0.0
+description: "Classifies MiniMax's 'Token Plan usage limit reached' HTTP 429 as a terminal billing wall instead of a retryable rate limit, so a spent quota no longer triggers 3 full-context retries against the same doomed request."
