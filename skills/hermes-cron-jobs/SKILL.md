@@ -368,7 +368,37 @@ confirm the regular schedule is still healthy.
   you're authoring the job ("before drafting, read the last 5 outputs
   under `~/.hermes/cron/output/<job_id>/` and pick a fresh slot for
   opener / fact / goal"); the agent cannot infer it.
-- **`web_extract` is a no-op landmine when `web.backend: brave-free`.** Brave Search (Free) is search-only: every `web_extract` call returns `{"success": false, "error": "Brave Search (Free) is a search-only backend and cannot extract URL content"}`. It does NOT crash the run — it silently fails, and the agent's natural reaction is to compensate with more `web_search` calls until it hits the per-turn cap of 50 and the whole cron dies with a status message instead of a briefing. Symptom: cron `last_status: ok` but the delivered message is "I stopped retrying because I kept running web_search 50 times without making progress". Diagnose with `grep 'cron_<job_id>' ~/.hermes/logs/errors.log`. Fix: (a) rewrite the prompt to forbid `web_extract` and to use `browser_navigate` + `browser_console` with `document.body.innerText.slice(0,4000)` for article text; (b) cap searches explicitly in the prompt ("at most 10 web_search calls"); (c) add a rule that the agent always delivers something, never a status message. **Also check `enabled_toolsets`** — if it is `["web"]` the browser tools are NOT available in the cron session, so the prompt fix needs the toolset widened too (see next pitfall).
+- **A prompt that names a tool the session does not have degrades into a tool-loop.** A cron
+  prompt told the agent to use `browser_navigate` + `browser_console` for article text, but the
+  profile disabled the `browser` toolset — so those tools did not exist in the session. The agent
+  called `tool_search` to find them, got zero matches, and compensated by firing more and more
+  `web_search` calls until the loop guardrail hard-stopped it at 12 searches. The delivered
+  message was "I stopped retrying because I kept running web_search 12 times without making
+  progress" — a status message delivered as the briefing, with `last_status: ok` because the run
+  itself succeeded.
+  **The tell is a `tool_search`/`tool_describe` call in the transcript asking for tools the prompt
+  named.** Read the cron session's tool list from `state.db` (`sessions.tool_names`) and compare it
+  against every tool the prompt names. A name in the prompt that is not in `tool_names` is a bug in
+  the prompt, not a runtime failure.
+  **Two rules that prevent it:** (1) every tool the prompt names must be in the session's
+  `tool_names`; (2) when a toolset is unavailable, say so in the prompt and route the agent to a
+  tool that exists instead of letting it improvise.
+  Symptom in the output: `## Response` starts with the guardrail halt text, or the run used
+  `max_web_searches` calls without extracting anything. Diagnose with the message trace:
+  `SELECT role, tool_name, tool_calls FROM messages WHERE session_id LIKE 'local-%' ORDER BY id`
+  around the run's timestamp in `state.db`.
+- **A per-job `enabled_toolsets` list that names a disabled toolset is a silent no-op.**
+  `agent.disabled_toolsets` in `config.yaml` layers on TOP of the per-job list
+  (`_resolve_cron_disabled_toolsets`), so a job asking for `browser` under a profile that disables
+  `browser` gets no browser tools and no warning. Fix both sides: drop the toolset from the job's
+  `enabled_toolsets` AND remove the instructions from the prompt. `hermes cron edit` has no
+  `--enabled-toolsets` flag — use the module API: `update_job('<id>', {'enabled_toolsets': ['web']})`,
+  then verify the round-trip in `jobs.json` (the list must be plain strings, never `[{"..."}]`).
+- **`web_extract` failing inside a cron is a silent failure, and the cause is BACKEND selection, not a missing capability.** When the extract capability points at a search-only vendor, every `web_extract` call returns `{"success": false, "error": "... is a search-only backend and cannot extract URL content"}`. It does NOT crash the run: the agent compensates with more `web_search` calls until it hits the per-turn cap of 50 and the job dies with a status message instead of a briefing. Symptom: cron `last_status: ok` but the delivered message is "I stopped retrying because I kept running web_search 50 times without making progress". Diagnose with `grep 'cron_<job_id>' ~/.hermes/logs/errors.log` and `hermes --profile <p> doctor` — the `web search (vendor)` / `web extract (vendor)` lines name the vendors actually in use.
+  **Fix the backend first.** Point the capability at a vendor that can extract (`hermes --profile <p> config set web.extract_backend <vendor>`), and check the credential for the currently configured vendor: a key the vendor rejects makes it look selected while failing every call. Do NOT paper over it by rewriting the prompt to avoid `web_extract` — the browser workaround costs an extra round-trip per article and hides the real fault.
+  **Then harden the prompt**: cap searches explicitly ("at most 10 web_search calls"), and add a rule that the agent always delivers something, never a status message.
+  **Also check `enabled_toolsets`** — if it is `["web"]` the browser tools are NOT available in the cron session, so the browser workaround needs the toolset widened too (see next pitfall).
+  **Fix stale prompts in the same pass.** A job whose prompt says "NEVER call `web_extract`, it is disabled on this host" keeps paying the workaround cost forever once the backend is repaired — the prompt and the backend have to be corrected together, and a job prompt that asserts a broken capability is itself a bug.
 - **`enabled_toolsets` must include every toolset the prompt names.** A job restricted to `["web"]` has no `browser_*` tools, so a prompt that says "use browser_navigate" silently cannot. The `cronjob` tool's array arguments sometimes get mangled by the tool-call wrapper (`{'item': [...]}` instead of a list of strings) and fail schema validation — fall back to the cron module's own API via the venv python: `cd <workspace> && <venv>/bin/python3 -c "from cron.jobs import update_job; update_job('<id>', {'enabled_toolsets': ['web','browser']})"`. Verify the round-trip in `~/.hermes/cron/jobs.json` afterwards.
 - **`script: None` after a no_agent update is harmless**. If a job was
   agent-mode and you re-update it to `no_agent=true` but forget to pass
