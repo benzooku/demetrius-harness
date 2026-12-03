@@ -157,9 +157,11 @@ Each is in priority order — the ones at the top will end an application.
   `google_api.py sheets append`), then invoke it via
   `execute_code` → `terminal("python3 /tmp/append_row.py")` instead of
   the `terminal` tool directly.
-- **`web_extract` is unavailable on this box** (Brave free backend is
-  search-only). Use `browser_navigate` on the Anzeige URL instead — the
-  accessibility snapshot carries Aufgaben/Skills/Kontakt fine.
+- **`web_extract` works on this box** (Keenable backend, keyless). It was
+  broken until 2026-12-03 — the dead Brave key made autodetect pick the
+  search-only `brave-free` provider. If extracts start failing, check
+  `hermes config get web.extract_backend` first. `browser_navigate` on the
+  Anzeige URL is still the fallback when the site blocks extraction.
 - **LinkedIn ads** often block `web_extract`. If blocked, ask the user
   to paste the ad text directly and proceed.
 

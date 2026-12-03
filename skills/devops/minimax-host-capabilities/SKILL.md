@@ -44,21 +44,36 @@ mmx search query --q "<query>" --output json --quiet
 `mmx quota show` is the only programmatic way to see plan headroom; every plan/subscription
 HTTP endpoint 404s, so the plan tier name is not discoverable via API.
 
-## `web_extract` is hard-broken here
+## `web_extract` needs an explicit extract backend (fixed 2026-12-03)
 
-`web.backend: brave-free` is a **search-only** provider. `web_extract` therefore always fails with
-"Brave Search (Free) is a search-only backend and cannot extract URL content."
+`brave-free` is a **search-only** provider. With no explicit selection, autodetect sees
+`BRAVE_SEARCH_API_KEY` in `.env` and picks `brave-free` for BOTH capabilities, so `web_extract`
+fails with "Brave Search (Free) is a search-only backend and cannot extract URL content."
 
-Workarounds, best first:
+Fix in place (verified live): profile config pins both capabilities to keyless Keenable.
 
-1. **`web.extract_backend: keenable`** — free, keyless, no signup. Verified working:
-   `keenable` has `KEYLESS = True`, `supports_extract() = True`, and
-   `extract_with_failover('keenable', [url])` returns real page content.
-2. `web.search_backend: minimax` — via the `hermes-minimax-search` catalog plugin. MiniMax search
-   has no CAPTCHA and no IP limit, unlike Brave's 2k/mo.
-3. Browser tools (`browser_navigate` + `browser_console` with `document.body.innerText`) — what the
-   cron prompts currently do. Works, but costs round-trips.
-4. `pip install ddgs` — keyless search (not installed here).
+```bash
+hermes config set web.search_backend keenable
+hermes config set web.extract_backend keenable
+```
+
+`keenable` is free and keyless — `KEYLESS = True`, `supports_extract() = True`, no signup.
+Live-verified endpoints: `POST api.keenable.ai/v1/search/public` and `GET api.keenable.ai/v1/fetch/public`,
+both require the `X-Keenable-Title: hermes-agent` header (without it: 401).
+
+Two traps that cost time:
+
+- The **profile** `config.yaml` is authoritative; the global `~/.hermes/config.yaml` `web:` section
+  does NOT apply to the profile. Set keys with `hermes config set` (the `patch`/`write_file` tools
+  refuse to touch a Hermes config file).
+- The `BRAVE_SEARCH_API_KEY` that was in `.env` was **invalid** (Brave returned HTTP 422
+  `SUBSCRIPTION_TOKEN_INVALID` for it) and has been removed. Leaving such a key set means autodetect
+  re-picks brave-free if the explicit selection is ever cleared.
+
+Remaining alternatives if keenable rate-limits: `web.search_backend: minimax` (the
+`hermes-minimax-search` catalog plugin; no CAPTCHA, unlike Brave's 2k/mo), browser tools
+(`browser_navigate` + `browser_console` with `document.body.innerText`), or `pip install ddgs`
+(not installed here).
 
 ## Brave-free caps worth remembering
 
