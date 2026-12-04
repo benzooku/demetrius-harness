@@ -1,7 +1,7 @@
 # Setting the harness up on a new machine
 
 This repo carries everything that makes the profile behave like it does on the
-ThinkPad: identity, skills, plugins, cron definitions, durable facts, and the two
+ThinkPad: identity, skills, plugins, durable facts, and the two
 Hermes core patches that make MiniMax reasoning effort actually bind. Nothing here
 is a secret.
 
@@ -29,7 +29,7 @@ From a git remote, once the repo is pushed:
 hermes profile install git@github.com:<you>/hermes-distribution.git --name hermes2
 ```
 
-The installer writes `SOUL.md`, `config.yaml`, `skills/`, `plugins/`, `cron/jobs.json`,
+The installer writes `SOUL.md`, `config.yaml`, `skills/`, `plugins/`,
 `KEY-FACTS.md` and `memory-seed/` into `~/.hermes/profiles/hermes2/`, and drops a
 `.env.EXAMPLE` listing the variables the manifest declares.
 
@@ -99,15 +99,13 @@ script after each update. It never updates, commits or switches branches itself.
 
 ## 6. Cron
 
-The 26 jobs arrive paused, deliberately. Review before resuming:
+No jobs ship with this distribution. Scheduled jobs are per-machine state: they
+carry Discord channel ids, delivery targets and pause history that mean nothing on
+a second host. Define the ones you want on the machine that runs them:
 
 ```bash
 hermes -p hermes2 cron list
 ```
-
-The two that matter on a second machine are the daily news briefing and the trading
-heartbeat. Both write to Discord channels and the heartbeat touches a live paper
-account, so resume nothing you have not read.
 
 ## 7. Check it
 
@@ -131,14 +129,12 @@ git add -A && git commit
 ```
 
 The script copies `SOUL.md`, `config.yaml`, `KEY-FACTS.md`, `memories/` into
-`memory-seed/`, and rsyncs `skills/` and `plugins/` with profile bookkeeping
+`memory-seed/`, and mirrors `skills/` and `plugins/` with profile bookkeeping
 (curator state, hub cache, usage counters, locks, bytecode) excluded. It also
 replaces the host sudo password with `$SUDO_PW` and fails if a plaintext one is
 left anywhere in the tree.
 
-`cron/jobs.json` is not synced. The repo copy is newer than the live one: the live
-news-briefing job still asks for a browser toolset this profile disables. Copy it by
-hand if the live profile is what you want to ship.
+`cron/` is not synced and not shipped.
 
 ## What is not here
 

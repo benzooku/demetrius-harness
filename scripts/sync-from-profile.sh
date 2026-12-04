@@ -11,10 +11,8 @@
 # memory and NixOS skills. It is passed in rather than hardcoded so this repo
 # never carries it, and it is rewritten to $SUDO_PW everywhere on the way out.
 #
-# cron/jobs.json is deliberately NOT synced: the repo copy is newer than the
-# live one (the live news-briefing job still asks for a browser toolset that
-# this profile disables). Copy it by hand if the live profile is the one you
-# actually want to ship.
+# cron/ is deliberately NOT synced and NOT shipped: scheduled jobs carry Discord
+# channel ids, delivery targets and pause history that are per-machine state.
 set -euo pipefail
 
 PROFILE="${1:-${HERMES_HOME:-$HOME/.hermes/profiles/hermes2}}"

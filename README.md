@@ -18,17 +18,13 @@ Full walkthrough in `SETUP.md`.
 | `config.yaml` | Model, budgets, and the plugin/skill wiring. |
 | `skills/` | The curated skill set. One canonical skill per capability. |
 | `plugins/` | `lsp-navigate`, `grounded-recall`, plus the user's existing plugin set. |
-| `cron/jobs.json` | 26 scheduled jobs, all paused. |
 | `memory-seed/` | MEMORY.md + USER.md. |
 | `patches/hermes-agent/` | The two local Hermes core commits as patches, and how to re-apply them. |
 | `scripts/sync-from-profile.sh` | Refresh this repo from a live profile. |
 | `scripts/apply-agent-patches.sh` | Probe for the core patch, apply it if missing, probe again. |
 | `extras/honcho.json` | Template for the memory provider's settings. Not in `distribution_owned`, so copy it by hand. |
 
-## Three things to know after installing
-
-**The cron jobs arrive paused.** That is deliberate and the installer says so.
-Review them with `hermes -p <profile> cron list`, then resume the ones you want.
+## Two things to know after installing
 
 **`memory-seed/` is not automatic.** Hermes treats `memories/` as per-user state and
 refuses to overwrite it from a distribution, for good reason: it is where an agent's
@@ -49,6 +45,8 @@ every update.
 - **Credentials.** `.env`, `auth.json` and the API keys are excluded from
   distributions by design. `distribution.yaml` declares the variable names.
 - **Session history.** `state.db` and `sessions/` are runtime state.
+- **Scheduled jobs.** `cron/` is per-machine: the jobs carry Discord channel ids,
+  delivery targets and pause history that mean nothing on a second host.
 - **The host sudo password.** It is `SUDO_PW` in `.env` on the host that needs it.
   The sync script replaces it with that variable and refuses to finish if a
   plaintext one is left in the tree.

@@ -21,6 +21,5 @@ distribution_owned:
 - config.yaml
 - skills
 - plugins
-- cron
 - KEY-FACTS.md
 - memory-seed
