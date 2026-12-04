@@ -93,15 +93,25 @@ JDTLS 1.63 also does not advertise `documentFormattingProvider`, so the LSP
 cannot format Java. conform.nvim does it instead, via `google-java-format`
 with `--aosp` (Google style is 2 spaces, AOSP is 4).
 
-## The ruleset: Prog Sheet 1
+## The ruleset: Prog Sheet 2 (current)
 
-`home/nvim/checkstyle/checkstyle-sheet1.xml` is the course's "Prog Sheet 1"
-ruleset (70 modules): naming conventions, import hygiene, whitespace, braces,
-line and method length, forbidden obsolete types, and a check that
-`@SuppressWarnings` is not used.
+`home/nvim/checkstyle/checkstyle-sheet2.xml` is the course's "Prog Sheet 2"
+ruleset. It is a strict superset of sheet 1: same 70 modules plus the Blatt 2
+block (RedundantModifier, EmptyBlock, PackageName, MissingSwitchDefault,
+PackageDeclaration, ParameterAssignment, IllegalInstantiation).
 
-Named `checkstyle-sheet1.xml` so later sheets can sit next to it. Only the
-path in `lua/plugins/linting.lua` has to change.
+`home/nvim/checkstyle/checkstyle-sheet1.xml` stays next to it, and
+`lua/plugins/linting.lua` points at the sheet currently being worked on.
+Only that path changes when a new sheet appears.
+
+Two Blatt 2 rules that bite in practice:
+
+- `PackageDeclaration` wants the package to match the directory, and
+  `PackageName` wants `^[a-z]+(\.[a-z][a-z_]*[a-z])*$`. A package with a digit
+  in it (`kitogram2`) fails the pattern, and a file at the Maven source root
+  instead of in a package directory reports "Package name is not same as
+  directory".
+- `EmptyBlock` with `option=text` rejects an empty `if` body.
 
 The `Indentation` module reads the width from the properties file that nvim
 writes from `lua/config/indent.lua`, so checkstyle keeps agreeing with the
@@ -164,6 +174,28 @@ the user's course ships the ruleset as a file ("Prog Sheet 1"). To adopt one:
 - Prove the property actually binds by running the same file twice with
   different `indentWidth` values. A 2-space file must pass at 2 and fail
   at 4.
+
+### `condition` only applies on the LazyVim path
+
+`linter.condition` is honoured by LazyVim's lint plugin (it filters the
+linter list before calling `lint.try_lint`), not by nvim-lint's own
+`try_lint()`. A raw `require("lint").try_lint()` therefore lints a stray
+`.java` file even when the `condition` says "only inside a Maven project".
+That is not a bug in the condition - it is the difference between the two
+entry points. Verify the save path in a real session if it matters.
+
+Also note: nvim-lint's `try_lint` takes linter NAMES, and
+`lint.get_namespace(name)` returns a namespace ID, not a namespace object.
+Read diagnostics with
+`vim.diagnostic.get(0, { namespace = lint.get_namespace("checkstyle") })`.
+
+### Headless nvim cannot run a tmux-free session
+
+`nvim --headless` works for the lint check (it does load the plugins and
+`lint.try_lint()` fires), but a real tmux session is needed for anything
+that depends on `BufWritePre` or `VeryLazy`. Note that a headless
+`nvim --headless -c ...` runs before `VimEnter`, so format-on-save tests
+always look broken there.
 
 ### Two formatters can disagree about line length
 

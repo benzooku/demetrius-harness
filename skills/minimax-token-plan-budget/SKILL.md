@@ -67,6 +67,36 @@ hermes config set compression.proactive_prune_min_result_chars 6000
 hermes config set compression.proactive_prune_min_reclaim_tokens 3000
 ```
 
+**These values are PER PROFILE.** Every `~/.hermes/profiles/<name>/config.yaml`
+owns its own `compression` section and nothing is inherited from
+`~/.hermes/config.yaml`, so the numbers above describe the DEFAULT profile
+only; other profiles may sit at a different ratio, cap and target ratio.
+Audit before quoting a trigger as "the" trigger on this host:
+
+```bash
+for h in ~/.hermes ~/.hermes/profiles/*/; do
+  printf '%-40s ' "$h"
+  HERMES_HOME="$h" hermes config get compression.threshold 2>&1 | tr -d '\n'
+  printf '  | target '
+  HERMES_HOME="$h" hermes config get compression.target_ratio 2>&1 | tr -d '\n'
+  printf '  | cap '
+  HERMES_HOME="$h" hermes config get compression.threshold_tokens 2>&1 | tr -d '\n'
+  echo
+done
+```
+
+Two traps in that loop and in any compression edit:
+
+- **`cd` into a profile's directory selects NOTHING.** `hermes config set`
+  resolves its target from `HERMES_HOME` in the environment, and a shell that
+  already exports one keeps it. The write lands in a profile you did not
+  intend and reports success. Pass `HERMES_HOME=` explicitly on EVERY command
+  and read the path the tool prints back.
+- **The cap is redundant-but-harmless when it equals the ratio-derived value.**
+  `threshold: 0.6` with `threshold_tokens: 600000` on a 1M window derives
+  600,000 from the ratio and clamps to the same number. Say which knob binds
+  rather than reporting the round number as if the cap produced it.
+
 **How the cap and the ratio interact** (easy to get wrong): `threshold_tokens`
 is a **cap, not a floor**. The effective trigger is
 `min(threshold x (window - max_tokens), threshold_tokens)`. So the cap can only
@@ -357,6 +387,11 @@ This looks exactly like a failed config change. It is not. Always print
 `get_default_hermes_root()` FIRST in any probe, and set
 `os.environ["HERMES_HOME"]="~/.hermes"` (not `setdefault`, which
 will not override an already-set value).
+
+The same stale value mis-targets WRITES, not just reads: `hermes config set`
+in a shell carrying an inherited `HERMES_HOME` writes to THAT profile, not the
+one whose directory you are standing in. Revert the wrong write immediately
+and redo it with `HERMES_HOME=` set explicitly on the command.
 
 Sanity check on the real processes:
 `tr '\0' '\n' < /proc/<pid>/environ | grep HERMES_HOME` — the gateway and

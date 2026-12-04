@@ -110,7 +110,7 @@ Hyprland 0.57 `hyprctl dispatch` is lua-only and rejects the old syntax:
 ```bash
 cd ~/nixos && git add nix/hyprland.nix
 git -c user.name="the user" -c user.email="you@example.com" commit -m "..."
-echo $SUDO_PW | sudo -S nixos-rebuild switch --flake /home/ben/nixos#main
+printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake /home/ben/nixos#main
 ```
 
 Commit as `Your Name <you@example.com>` - subagent shells drift to other

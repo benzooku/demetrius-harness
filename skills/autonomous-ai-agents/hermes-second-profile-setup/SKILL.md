@@ -250,6 +250,27 @@ emits a false warning for `agent.reasoning_effort` ("not a recognized config
 key"); the key IS read by `resolve_reasoning_config`, so the warning is noise
 — verify with the resolver rather than the CLI warning.
 
+**`cd` into a profile's directory selects nothing.** `hermes config set`
+resolves its target from `HERMES_HOME` in the environment, and a shell that
+already exports one (a desktop or gateway session does) keeps it. The write
+lands in the profile you did NOT intend, with a success message naming a path
+you never asked for. Read the path the tool prints back. Select the target
+explicitly on every command and confirm it first:
+
+```bash
+HERMES_HOME=~/.hermes/profiles/<p> hermes config path   # BEFORE writing
+HERMES_HOME=~/.hermes/profiles/<p> hermes config set <section>.<key> <value>
+```
+
+If a write lands in the wrong profile, revert it immediately and report it —
+a silently mis-targeted config is worse than no change, because the wrong
+profile keeps running the old model while the intended one never changed.
+
+Switching a profile's default model has one extra trap: a model the catalog
+does not know resolves to the family catch-all window unless the profile
+carries its own `model_overrides` entry. See the `minimax-model-pairing`
+skill for the M4 case and the three-step verification.
+
 ### Verify with the resolver, not with the YAML
 
 ```bash
@@ -274,6 +295,31 @@ restart. But sessions created earlier carry their own frozen
 session starts or `/reasoning reset` is used. Say this explicitly when
 reporting the change, and offer the reset instead of silently leaving stale
 threads running at the old level.
+
+## 5d. Auditing one setting across every profile
+
+"Does this apply to all profiles?" / "change X everywhere" is a per-profile
+sweep, not a global toggle: every profile owns its `config.yaml` and nothing is
+inherited from `~/.hermes/config.yaml`.
+
+```bash
+for h in ~/.hermes ~/.hermes/profiles/*/; do
+  printf '%-40s ' "$h"
+  HERMES_HOME="$h" hermes config get <section>.<key> 2>&1 | tr -d '\n'
+  echo
+done
+```
+
+- `HERMES_HOME` selects the file for both `config get` and `config set`;
+  `HERMES_PROFILE` does not (see 5c).
+- `config get` prints shipped DEFAULTS merged with the file, so it shows a
+  value for a profile that never set the key. Read the YAML to learn what a
+  profile actually pinned; treat "equal to the shipped default" as unset.
+- `hermes config set` writes only the key you set, leaving a partial section
+  in the file; the rest of the effective section still comes from defaults.
+- Report the sweep as a table (profile → value) and say which profiles you
+  changed and which you left alone. Changing a live persona profile's runtime
+  shape is a behaviour change, so ask instead of assuming the sweep was wanted.
 
 ## 6. Verify after the relaunch
 

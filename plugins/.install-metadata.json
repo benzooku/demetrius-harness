@@ -10,5 +10,17 @@
     "pinned": true,
     "revision": "f814c83d070944b376f16b20379867d64cef3d4b",
     "source": "https://github.com/NousResearch/hermes-official-plugins#camofox"
+  },
+  "honcho": {
+    "catalog": {
+      "name": "honcho",
+      "pin": "894b88321872e01702a1aa638ddfdde6ad60f173",
+      "repo": "https://github.com/plastic-labs/honcho",
+      "sha": "894b88321872e01702a1aa638ddfdde6ad60f173",
+      "tier": "community"
+    },
+    "pinned": true,
+    "revision": "894b88321872e01702a1aa638ddfdde6ad60f173",
+    "source": "https://github.com/plastic-labs/honcho#hermes-plugin-honcho"
   }
 }

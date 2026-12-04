@@ -327,7 +327,43 @@ nothing else — no prose, no markdown fence.
 Both reviewers must pass. The adversarial brief is in
 `references/reviewer-brief.md`.
 
-**Independence rules for the dispatch:**
+### Pin the reviewer to MiniMax-M3.1-Flash
+
+The reviewer MUST run on `MiniMax-M3.1-Flash`. Measured on 2026-12-02 with a
+planted-bug review task (3 planted defects, scored by hand):
+
+| model | contract | planted found | false positives | out tok |
+|---|---|---|---|---|
+| MiniMax-M3.1-Flash | adaptive | 3/3 | 0 | ~3.5k |
+| MiniMax-M3 | effort only, no thinking block | 3/3, then 2/3, then 1/3 | 0 | ~0.4k |
+| MiniMax-M3 | adaptive thinking | 0/3 — returned EMPTY text | 0 | 0 |
+
+M3 without a thinking block is the cheapest and fastest by a wide
+margin, and it still loses defects across repeated runs of the SAME
+task. Do not save the tokens by reviewing on M3.
+
+The reviewer route is pinned in the profile config, not per dispatch:
+`delegation.model: MiniMax-M3.1-Flash`, `delegation.base_url:
+https://api.minimax.io/anthropic`, `delegation.api_mode:
+anthropic_messages`, `delegation.reasoning_effort: medium`. Every
+`delegate_task` subagent uses it.
+
+**If the reviewer comes back with ZERO text, check the route first.** M3
+and M2.x on the anthropic endpoint think until `max_tokens` and return
+nothing (measured: 3/3 samples, ~28k chars of thinking, `stop_reason:
+max_tokens`, `textlen=0`). An empty verdict is not a "pass" and not a
+"fail" — it is a broken route, and Step 4's fail-closed rule would park
+a good branch over a transport problem.
+
+One more trap, measured on the same date:
+
+- **MiniMax-M3.1-Flash needs `effort: medium` to be reliable.** At
+  `effort: low` it failed a differential coding test with an off-by-epsilon
+  bug (`_tokens + 1e-12 >= n` let a bucket with 0.9999999999 tokens pass a
+  `take(1)`). At `effort: medium` it passed. Never review on Flash at low
+  effort.
+
+### Independence rules for the dispatch:
 
 - Do NOT paste the implementer's summary, its commit messages as prose,
   its test counts, or its "verified by reverting" claims. The reviewer

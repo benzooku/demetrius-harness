@@ -72,3 +72,30 @@ Built-in aliases (catalog-resolved against the active provider): `sonnet`,
 `opus`, `haiku`, `claude`, `gpt5`, `gpt`, `codex`, `o3`, `o4`, `gemini`,
 `deepseek`, `grok`, `llama`, `qwen`, `minimax`, `nemotron`, `kimi`, `glm`,
 `step`, `mimo`, `trinity`.
+
+### Traps
+
+**`hermes config set model_aliases.<name>.<key>` warns that the key is not
+recognized** and suggests `model_overrides.<name>.<key>`. The warning is the
+key-schema guardrail, which does not know `model_aliases` subkeys; the value is
+saved and `model_aliases` is read by
+`hermes_cli/model_switch.py::_load_direct_aliases()`. Do not "fix" it by
+switching to the suggested section — `model_overrides` is a different section
+with a different schema. Confirm with `hermes config get model_aliases` and one
+real `-m <name>` run, which is the only check that proves resolution works.
+
+**A model absent from the models.dev catalog has no context window**, so Hermes
+falls back to the unknown-model default (200K) and compacts far too early. Pin it
+explicitly before trusting a long session on a newly released model:
+
+```bash
+hermes config set model_overrides.<provider>.<model-id>.context_window 1000000
+```
+
+Schema keys: `context_window`, `supports_tools`, `supports_vision`,
+`supports_reasoning`, `model_family`. An explicit `<provider>.<model-id>` entry
+always wins over the catalog; `<provider>._default` only fills gaps for models
+the catalog does not know. Verify through the resolver
+(`agent/models_dev.py::_override_context_window(provider, model)`) rather than
+the config readback, and check the argument order — passing `(model, provider)`
+returns `None` and reads exactly like an override that never applied.

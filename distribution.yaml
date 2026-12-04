@@ -1,14 +1,21 @@
 name: demetrius-harness
-version: 1.0.0
+version: 1.1.0
 description: "The Demetrius harness: curated skills, the lsp-navigate plugin, grounded-recall,\
-  \ and a rewritten SOUL. A clean-slate Hermes profile built for the user \u2014\
-  \ one canonical skill per capability, behaviour pinned in the SOUL, a real language\
-  \ server answering 'where is this defined', and the durable key facts injected every\
-  \ session."
+  \ a rewritten SOUL, and the local Hermes core patches that make MiniMax reasoning\
+  \ effort bind. A clean-slate Hermes profile built for the user \u2014 one canonical\
+  \ skill per capability, behaviour pinned in the SOUL, a real language server answering\
+  \ 'where is this defined', and the durable key facts injected every session."
 hermes_requires: '>=0.23.0'
 author: the user
 license: MIT
-env_requires: []
+env_requires:
+- name: MINIMAX_API_KEY
+  description: MiniMax key. Serves the main session (https://api.minimax.io/v1) and
+    the subagent route (https://api.minimax.io/anthropic).
+- name: SUDO_PW
+  description: Sudo password for the NixOS hosts the skills deploy to. Optional; only
+    the host-specific skills read it.
+  required: false
 distribution_owned:
 - SOUL.md
 - config.yaml

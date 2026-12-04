@@ -1,6 +1,6 @@
 ---
 name: comparative-service-testing
-description: "Compare competing services by testing them, not listicles."
+description: "Compare competing services or models by testing them."
 version: 0.1.0
 platforms: [linux, macos, windows]
 author: the user, Hermes Agent

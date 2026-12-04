@@ -17,11 +17,54 @@ Full reference: https://hermes-agent.nousresearch.com/docs/user-guide/configurat
 | `tts` | `provider` (edge/elevenlabs/openai/minimax/mistral/neutts/gemini/piper/kittentts/deepinfra/xai) |
 | `memory` | `memory_enabled`, `user_profile_enabled`, `provider`, `write_approval` |
 | `security` | `redact_secrets`, `website_blocklist` |
+| `web` | `backend`, `search_backend`, `extract_backend`, `keyless_fallback`, `keyless_rescue`, `provider_tier`, `cache_ttl_minutes` |
 | `delegation` | `model`, `provider`, `max_concurrent_children`, `max_iterations` (50), `max_spawn_depth` |
 | `checkpoints` | `enabled`, `max_snapshots` (50) |
 | `curator` | `enabled`, `consolidate` (false, opt-in aux-model consolidation), `interval_hours`, `stale_after_days` |
 
 `hermes config check` reports sections missing from an older config.
+
+### Where a setting actually lives (per profile, and defaults merged in)
+
+Two traps that make a cross-profile audit lie:
+
+- **Config is per profile and nothing is inherited.** `~/.hermes/config.yaml`
+  is the DEFAULT profile's file; every `~/.hermes/profiles/<name>/config.yaml`
+  is its own. A key set in one profile says nothing about the others, so
+  "make X apply everywhere" means editing every profile's file. Audit with one
+  loop:
+  ```bash
+  for h in ~/.hermes ~/.hermes/profiles/*/; do
+    printf '%-40s ' "$h"
+    HERMES_HOME="$h" hermes config get compression.threshold 2>&1 | tr -d '\n'
+    echo
+  done
+  ```
+  `HERMES_HOME` (not `HERMES_PROFILE`) is what selects the file, for both
+  `config get` and `config set`.
+
+- **`cd` into a profile's directory selects NOTHING.** `hermes config set`
+  resolves its target from `HERMES_HOME` in the environment, and a shell that
+  already exports one (a desktop or gateway session does) keeps it. The write
+  lands in a profile you did not intend and reports success. `cd` gives false
+  confidence that you are in the right place. Select the target explicitly on
+  EVERY command, and read the path the tool prints back:
+  ```bash
+  HERMES_HOME=~/.hermes/profiles/<p> hermes config path   # verify BEFORE writing
+  HERMES_HOME=~/.hermes/profiles/<p> hermes config set <section>.<key> <value>
+  ```
+- **`hermes config get <section>` returns shipped DEFAULTS merged with your
+  file.** A section that does not exist in `config.yaml` still prints a full
+  block of defaults, so `config get` cannot tell you what you pinned. Read the
+  YAML for the pinned values and diff against the shipped defaults:
+  ```bash
+  cd ~/.hermes/hermes-agent && venv/bin/python -c "
+  import json; from hermes_cli.config_defaults import DEFAULT_CONFIG
+  print(json.dumps(DEFAULT_CONFIG['compression'], indent=2))"
+  ```
+  `config set` writes ONLY the key you set into the file; the rest of the
+  effective section keeps coming from the defaults at runtime. Treat "equal to
+  the shipped default" as "unset" when deciding which profiles need a change.
 
 ### Context compression trigger (what actually fires compaction)
 
@@ -40,15 +83,33 @@ Consequences worth stating out loud to a user:
 - The trigger is computed against the **effective input window** (`context_length - max_tokens`), because the provider reserves output space from the same window. So "half the window" is NOT half the window: on a 1M model with a 4096-token reservation, `threshold: 0.5` derives 497,952, not 500,000. The larger the reservation, the further below the round number it lands. Never tell a user the trigger is "exactly N" when a cap is not what binds.
 - To make the trigger land on an exact token count, either drop the cap and let the ratio be the only knob, or choose the ratio so the derived value is at or above the cap and let the cap clamp it (cap 500000 + ratio 0.5 on a 1M window derives 497,952 — the *ratio* wins, so the cap never binds and the trigger is 497,952, not 500000).
 - A non-default `threshold` that looks oddly precise usually came from an earlier computed experiment; check whether it is still doing anything before assuming it is the active knob.
-- A compression change applies to the NEXT session. The compressor is built when the agent is constructed, so a running session keeps the old trigger even though `config.yaml` already shows the new value.
+- A compression change applies to the NEXT agent construction, and WHEN that is depends on the surface. On a gateway-backed session (Discord, desktop) `compression.*` is in the gateway's `_CACHE_BUSTING_CONFIG_KEYS`, so the next inbound message rebuilds the agent and the new trigger is live from that turn — no restart, no new session. In a CLI or TUI process the agent is constructed once and lives for the process, so the running session keeps the old trigger and the change applies when you start the next session. The compressor is built when the agent is constructed either way; what differs is when that happens.
+- The cap is redundant-but-harmless when it equals the ratio-derived value. Setting `threshold: 0.6` with `threshold_tokens: 600000` on a 1M window derives 600,000 from the ratio and clamps to the same number. Say which knob binds rather than reporting the round number as if the cap produced it.
 
 Compute the real trigger instead of guessing — `hermes config get compression` only echoes the raw values. Use the bundled probe, which reads the live config and resolves the window from the model table:
 
 ```bash
-cd ~/.hermes/hermes-agent && venv/bin/python ~/.hermes/skills/autonomous-ai-agents/hermes-agent/scripts/compression-trigger.py
+cd ~/.hermes/hermes-agent && HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}" \
+  venv/bin/python "$HERMES_HOME/skills/autonomous-ai-agents/hermes-agent/scripts/compression-trigger.py"
 ```
 
-It prints the window, the raw percentage-derived trigger, and the effective trigger for several output reservations, including the one from `agent.max_tokens` if you pass `--max-tokens N`. Inline equivalent for a one-off:
+Two traps in that command:
+
+- **Export `HERMES_HOME` for the active profile.** The probe reads `config.yaml` from `$HERMES_HOME` and falls back to `~/.hermes`. Under a profile (`~/.hermes/profiles/<name>/`) the fallback silently reads the DEFAULT profile's config and prints another model's threshold.
+- **Use `venv/bin/python` and the repo's own resolver.** The probe imports `hermes_yaml`, which the system `python3` cannot load; a `ModuleNotFoundError` there says nothing about the code.
+
+It prints the window, the raw percentage-derived trigger, and the effective trigger for several output reservations, including the one from `agent.max_tokens` if you pass `--max-tokens N`. Pick the row that matches the real reservation:
+
+```bash
+cd ~/.hermes/hermes-agent && venv/bin/python -c "
+from providers import get_provider_profile
+p = get_provider_profile('<provider>')
+print(p.implicit_max_output_tokens(model='<model>', base_url='<base_url>'))"
+```
+
+`None` means no reservation, so the trigger is exactly `window * threshold`. A number means the effective window is `context_length - that`, and the trigger is `int((context_length - that) * threshold)`.
+
+Reading a trigger that already fired is cheaper than probing: grep the agent log for the preflight line, which carries the real numbers (`~N tokens >= M threshold (model X, ctx Y)`). `M` is the trigger that fired, `Y` the resolved window. Comparing `M` against `0.5*Y` vs `0.75*Y` tells you whether the small-window raise floor applied. Inline equivalent for a one-off:
 
 ```bash
 cd ~/.hermes/hermes-agent && venv/bin/python -c "

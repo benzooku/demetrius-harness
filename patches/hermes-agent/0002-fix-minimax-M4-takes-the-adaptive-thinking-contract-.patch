@@ -1,0 +1,79 @@
+From 21aa1855821cfa9c1839d93c0af636b5312bdb9b Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Thu, 3 Dec 2026 19:11:14 +0100
+Subject: [PATCH 2/2] fix(minimax): M4 takes the adaptive-thinking contract
+ like M3.1
+
+M4 thinks mandatorily and accepts output_config.effort in
+low/medium/high/xhigh/max (server default max), the same contract M3.1
+implements. The gate only matched the M3.1 prefixes, so M4 fell through to
+the legacy budget_tokens path, which MiniMax ignores: /reasoning had no
+effect on M4 and every turn ran at the server default.
+
+Docs: platform.minimax.io/docs/m-plan/hermes-agent
+---
+ agent/anthropic_endpoints.py         |  5 +++-
+ tests/agent/test_minimax_provider.py | 34 ++++++++++++++++++++++++++++
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/agent/anthropic_endpoints.py b/agent/anthropic_endpoints.py
+index d06ce4d843..286e022607 100644
+--- a/agent/anthropic_endpoints.py
++++ b/agent/anthropic_endpoints.py
+@@ -65,7 +65,10 @@ def _model_name_is_kimi_family(model: str | None) -> bool:
+ # disabled (``thinking: {"type": "disabled"}`` -> HTTP 400 "requires adaptive thinking"). Documented
+ # for ``MiniMax-M3.1-Flash-Preview`` (platform.minimax.io/docs/guides/text-generation#thinking);
+ # matched as the M3.1 release line so the GA name inherits it. M3/M2.x keep budget_tokens.
+-_MINIMAX_ADAPTIVE_MODEL_PREFIXES = ("minimax-m3.1", "minimax-m3-1")
++# M4 shares the contract exactly (platform.minimax.io/docs/m-plan/hermes-agent: thinking always
++# enabled, low/medium/high/xhigh/max, server default max when effort is omitted), so it takes the
++# same path; without it M4 fell through to budget_tokens, which MiniMax ignores.
++_MINIMAX_ADAPTIVE_MODEL_PREFIXES = ("minimax-m3.1", "minimax-m3-1", "minimax-m4")
+ 
+ 
+ def _model_name_is_minimax_adaptive(model: str | None) -> bool:
+diff --git a/tests/agent/test_minimax_provider.py b/tests/agent/test_minimax_provider.py
+index b8abbde965..2fc6f1fc09 100644
+--- a/tests/agent/test_minimax_provider.py
++++ b/tests/agent/test_minimax_provider.py
+@@ -141,6 +141,40 @@ class TestMinimaxM31AdaptiveEffort:
+                   "vendor/MiniMax-M3.1-20260901", "MiniMax-M3-1-Flash-Preview"):
+             assert _model_name_is_minimax_adaptive(m) is True, m
+ 
++    def test_m4_shares_the_adaptive_contract(self):
++        """M4 thinks mandatorily and accepts low/medium/high/xhigh/max (default max), exactly like
++        M3.1 (platform.minimax.io/docs/m-plan/hermes-agent). Before this it fell through to
++        budget_tokens, which MiniMax ignores, so /reasoning did nothing on M4."""
++        from agent.anthropic_endpoints import _model_name_is_minimax_adaptive
++        for m in ("MiniMax-M4", "minimax/MiniMax-M4", "minimax-m4", "MiniMax-M4-Preview",
++                  "vendor/MiniMax-M4-20261201"):
++            assert _model_name_is_minimax_adaptive(m) is True, m
++        for m in ("MiniMax-M40", "minimax-m4x", "MiniMax-M4.1", "not-minimax-m4", "", None):
++            assert _model_name_is_minimax_adaptive(m) is False, m
++
++    def test_m4_sends_the_requested_effort(self):
++        for model in ("MiniMax-M4", "minimax/MiniMax-M4"):
++            for effort in ("low", "medium", "high", "xhigh", "max"):
++                kwargs = self._kwargs(model, {"enabled": True, "effort": effort})
++                assert kwargs["output_config"] == {"effort": effort}, (model, effort)
++                assert kwargs["thinking"]["type"] == "adaptive", model
++                assert "budget_tokens" not in kwargs["thinking"], model
++
++    def test_m4_explicit_off_requests_minimum_reasoning(self):
++        """M4 cannot stop thinking, so an explicit off must not fall back to server-default max."""
++        for model in ("MiniMax-M4", "minimax/MiniMax-M4"):
++            for config in ({"enabled": False}, {"enabled": False, "effort": "high"},
++                           {"effort": "none"}, {"enabled": True, "effort": "minimal"}):
++                kwargs = self._kwargs(model, config)
++                assert kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}, (model, config)
++                assert kwargs["output_config"] == {"effort": "low"}, (model, config)
++
++    def test_m4_unset_keeps_the_server_default(self):
++        for config in (None, {}):
++            kwargs = self._kwargs("MiniMax-M4", config)
++            assert "thinking" not in kwargs, config
++            assert "output_config" not in kwargs, config
++
+ 
+ class TestMinimaxBetaHeaders:
+     """MiniMax Anthropic-compat endpoints reject fine-grained-tool-streaming beta.

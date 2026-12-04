@@ -26,7 +26,7 @@ lives at `~/nixos` (a git repo, branch `master`); deploy with:
 
 ```bash
 cd ~/nixos
-echo $SUDO_PW | sudo -S nixos-rebuild switch --flake ~/nixos#main
+printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake ~/nixos#main
 ```
 
 Git identity in that repo is `Your Name <you@example.com>` — pass

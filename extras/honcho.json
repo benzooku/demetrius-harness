@@ -1,0 +1,19 @@
+{
+  "baseUrl": "http://localhost:8000",
+  "hosts": {
+    "hermes": {
+      "peerName": "the user, the user",
+      "aiPeer": "Demetrius, Jermaine",
+      "workspace": "hermes",
+      "pinUserPeer": true,
+      "observationMode": "directional",
+      "writeFrequency": "async",
+      "recallMode": "hybrid",
+      "dialecticCadence": 2,
+      "dialecticReasoningLevel": "low",
+      "sessionStrategy": "per-session",
+      "enabled": true,
+      "saveMessages": true
+    }
+  }
+}

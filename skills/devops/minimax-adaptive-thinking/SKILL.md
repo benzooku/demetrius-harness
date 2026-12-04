@@ -95,6 +95,114 @@ and `~/.hermes/profiles/lena/plugins/`, plus both `plugins.enabled` lists).
 
 The core patch also covers the aux path, which the plugin never did.
 
+### STATUS 2026-12-03: RE-APPLIED on branch local/minimax-m31-adaptive-effort-v3
+
+Commit `4a5bca9561` (author: Your Name <you@example.com>) on branch
+`local/minimax-m31-adaptive-effort-v3`, branched from the detached HEAD
+`a6d60eda2a`. The v2 branch delta was re-applied with `git apply --3way`
+against the post-update tree and applied CLEANLY to all 6 files (no conflict
+in `anthropic_adapter.py` this time — upstream had moved the import).
+
+**M4 gate added on the same branch** (commit `21aa185582`, "fix(minimax): M4
+takes the adaptive-thinking contract like M3.1"). M4 thinks mandatorily and
+accepts `output_config.effort` in low/medium/high/xhigh/max (server default
+max when omitted), the same contract M3.1 implements. The gate only matched
+the M3.1 prefixes, so M4 fell through to the legacy `budget_tokens` path,
+which MiniMax ignores: `/reasoning` had no effect on M4 and every turn ran
+at the server default. The fix added the `minimax-m4` prefix to
+`_MINIMAX_ADAPTIVE_MODEL_PREFIXES` in `agent/anthropic_endpoints.py` plus a
+test in `tests/agent/test_minimax_provider.py`. Because one gate drives both
+routes, that single entry fixes `/v1` and `/anthropic` together — M4 on
+`/anthropic` now sends `thinking: {type: adaptive}` + `output_config.effort`,
+and on `/v1` a top-level `reasoning_effort`.
+
+Verify M4 coverage with the gate probe, not with a grep:
+
+```bash
+cd ~/.hermes/hermes-agent
+HERMES_HOME=<profile> venv/bin/python -c "
+from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f
+print([(m, f(m)) for m in ('MiniMax-M3.1-Flash','MiniMax-M3','MiniMax-M4')])"
+# -> M4 must print True
+```
+
+Verified after re-application (fresh kernel; the patch edits files on disk so
+an already-imported module is stale):
+
+```
+_model_name_is_minimax_adaptive: M3.1-Flash True, M3 False, M3.10 False
+build_anthropic_kwargs(MiniMax-M3.1-Flash, effort=medium) ->
+  thinking={'type':'adaptive','display':'summarized'}  output_config={'effort':'medium'}
+build_kwargs(/v1, MiniMax-M3.1-Flash, effort=medium) -> {'reasoning_effort': 'medium'}
+build_kwargs(/v1, MiniMax-M3.1-Flash, effort=xhigh) -> {'reasoning_effort': 'xhigh'}
+build_kwargs(/v1, MiniMax-M3,      effort=medium) -> extra_body={'reasoning_split': True,
+  'thinking': {'type': 'adaptive'}}   (unchanged legacy M3 path)
+```
+
+Tests: `./venv/bin/pytest tests/plugins/model_providers/test_minimax_profile.py
+tests/agent/test_minimax_provider.py` -> 26 passed, 2 failed. The 2 failures
+(`test_minimax_provider_preserves_dots`,
+`test_switch_to_minimax_does_not_resolve_anthropic_token`) are PRE-EXISTING
+and reproduce identically on the unpatched tree — they trip the repo's
+home-io guard against the real `~/.hermes`, not the patch.
+
+**Commit hook:** the pre-commit `lint python` step needs ruff EXACTLY
+`0.15.22` (pyproject dev-group pin) and refuses the 0.17.3 that was on PATH.
+`uv tool install ruff==0.15.22` fixes it; `uv`/`uvx` live in
+`~/.hermes/bin` (uv 0.12.0 there, while pm pins 0.13.5).
+
+**NEW, independent gap (still open, NOT fixed by the patch): on the OpenAI
+`/v1` chat_completions route, the pre-patch provider profile only wired
+reasoning controls for the EXACT model id `minimax-m3` / `minimax/minimax-m3`:**
+
+```python
+is_m3 = str(model or "").strip().lower() in {"minimax-m3", "minimax/minimax-m3"}
+if not _is_minimax_global_openai_base_url(base_url) or not is_m3:
+    return {}, {}
+```
+
+`MiniMax-M3.1-Flash` is NOT in that set, so before the patch the profile
+returned no `thinking`, no `reasoning_split`, no top-level `reasoning_effort`
+— `agent.reasoning_effort` was a complete no-op on `/v1` for M3.1-Flash.
+The patch fixes this by branching on `_model_name_is_minimax_adaptive(model)`
+and sending a top-level `reasoning_effort` clamped to
+`MINIMAX_M31_EFFORTS = ("low","medium","high","xhigh","max")` (M3.1 cannot
+disable thinking, so an explicit off is clamped to its minimum).
+
+### STATUS 2026-12-03 (earlier): CLOBBERED AGAIN (third time)
+
+`grep -c 'output_config' agent/anthropic_endpoints.py` -> 0 and
+`_model_name_is_minimax_adaptive` absent from `agent/` and `plugins/`. The
+checkout is at a DETACHED HEAD (`git status -sb` -> `## HEAD (no branch)`),
+so `hermes update` fast-forwarded past the patched branch again. The patch
+branch `local/minimax-m31-adaptive-effort-v2` still exists; re-apply the
+DELTA per the procedure below (do not cherry-pick).
+
+`origin/main` never had the fix (no `_model_name_is_minimax_adaptive`), so
+check upstream before re-patching.
+
+**NEW, independent gap (not fixed by the patch): on the OpenAI `/v1`
+chat_completions route, `MiniMaxProfile.build_api_kwargs_extras` only wires
+reasoning controls for the EXACT model id `minimax-m3` / `minimax/minimax-m3`:**
+
+```python
+is_m3 = str(model or "").strip().lower() in {"minimax-m3", "minimax/minimax-m3"}
+if not _is_minimax_global_openai_base_url(base_url) or not is_m3:
+    return {}, {}
+```
+
+`MiniMax-M3.1-Flash` is NOT in that set, so the profile returns no
+`thinking`, no `reasoning_split`, no top-level `reasoning_effort`. Verified
+by calling `ChatCompletionsTransport.build_kwargs(model="MiniMax-M3.1-Flash",
+base_url="https://api.minimax.io/v1", provider_profile=<minimax profile>)`:
+the kwargs contain NO reasoning field for effort=medium AND for effort=xhigh
+(identical empty dict).
+
+Consequence: on `/v1`, `agent.reasoning_effort` is a no-op for M3.1-Flash.
+The Anthropic route at least sends `thinking.budget_tokens` (a legacy shape
+MiniMax does not map to effort), so effort there is also not really controlled
+without the patch.
+
 ### STATUS: the patch was clobbered by `hermes update` and re-applied
 
 An `hermes update` on **2026-11-29** fast-forwarded the checkout and **lost
@@ -120,12 +228,21 @@ config agent.reasoning_effort: medium -> reaches output_config.effort
 ```
 
 **Expect this to happen again after the next `hermes update`.** Re-apply the
-delta; do not assume the checkout still carries it. Check first:
+delta; do not assume the checkout still carries it. Probe the gate rather than
+grepping for `output_config` in `anthropic_endpoints.py` — the effort emission
+lives in `anthropic_adapter.py`, so that grep returns 0 on a perfectly healthy
+tree and reads as "patch lost" when nothing is wrong:
 
 ```bash
 cd ~/.hermes/hermes-agent
-grep -c 'output_config' agent/anthropic_endpoints.py   # 0 = patch lost
+HERMES_HOME=<profile> venv/bin/python -c "
+from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f
+print([(m, f(m)) for m in ('MiniMax-M3.1-Flash','MiniMax-M3','MiniMax-M4')])"
 ```
+
+An ImportError means the patch is gone. A working import returning True for
+M3.1-Flash means it is live. `scripts/probe_effort_binding.py` does this plus
+the wire-shape check in one run.
 
 Other candidates considered: #142255 (berriosb, Anthropic route only, its own
 body says "consolidation with #127088 is agreed — this PR carries both API
@@ -221,12 +338,71 @@ unchanged and still correct.
 - The Anthropic SDK's `OutputConfigParam` TypedDict only lists
   low/medium/high/max, but TypedDicts are not enforced at runtime; `xhigh`
   works against MiniMax.
-- Probing thinking depth needs a task that CONVERGES. A task hard enough to
-  hit `max_tokens` saturates every arm and makes the comparison meaningless;
-  a task that is too easy shows no difference. Compare
-  `usage.output_tokens_details.thinking_tokens`, not output tokens.
+- The adaptive gate is a **model-id allowlist**, not a family match, so a new
+  MiniMax model is uncovered when it ships: it gets no effort field on `/v1` and
+  the legacy `budget_tokens` shape on `/anthropic`, and `--reasoning low` and
+  `--reasoning max` then produce the same request. Probe the gate for the exact
+  model id before assuming `reasoning_effort` does anything for it:
+  `_model_name_is_minimax_adaptive("<model-id>")`. Covering a new model means
+  adding its prefix to `_MINIMAX_ADAPTIVE_MODEL_PREFIXES` in
+  `agent/anthropic_endpoints.py` plus a test that fails without the change — one
+  gate drives both routes, so a single entry fixes `/v1` and `/anthropic` together.
+  **M4 is covered as of the `minimax-m4` prefix entry** (same branch as the
+  M3.1 patch, same procedure: prefix in `agent/anthropic_endpoints.py` plus a
+  test that fails without it). M4 on the Anthropic route sends
+  `thinking: {type: adaptive}` + `output_config.effort`; on `/v1` it sends a
+  top-level `reasoning_effort`. Verify with the probe above, not by grepping
+  for `output_config`.
+- **A profile running M4 needs its own `model_overrides` entry.** M4 is
+  absent from the catalog, so without a per-profile
+  `model_overrides.minimax.MiniMax-M4.context_window` the window resolves to
+  the 204,800 family catch-all. The model still answers, so the mis-sized
+  window is invisible until the compression trigger fires far earlier than
+  intended. See the `minimax-model-pairing` skill for the copy and the
+  three-step check.
+- Wiring the gate is necessary but not sufficient. M4 sends `reasoning_effort`
+  correctly once the gate covers it, yet reasoning tokens still did not separate
+  by effort against the live API. Check the wire shape AND measure the response
+  before telling anyone a level saves tokens; a correct request is not a working knob.
+- Probing thinking depth needs a task that CONVERGES but is not trivial. A task
+  hard enough to hit `max_tokens` saturates every arm and makes the comparison
+  meaningless; a one-line arithmetic question finishes before effort matters and
+  the arms differ only by noise. Compare reasoning tokens, not output tokens.
+- The reasoning-token field name differs by route:
+  `usage.completion_tokens_details.reasoning_tokens` on `/v1` chat_completions,
+  `usage.output_tokens_details.thinking_tokens` on `/anthropic`. Reading the
+  wrong one yields `None` for every arm, which looks like "the model did not
+  think" rather than "you read the wrong key".
+
+## Extending the gate to a new model
+
+Adding a model to `_MINIMAX_ADAPTIVE_MODEL_PREFIXES` is one line, but prove it
+the way that cannot pass by accident: **stash only the source file, keep the new
+tests, and confirm they fail.** A green suite proves nothing on its own, because
+the tests can pass for the wrong reason or never exercise the gate.
+
+```bash
+cd ~/.hermes/hermes-agent
+git stash push -- agent/anthropic_endpoints.py          # source out, tests stay
+env -i PATH="$PWD/venv/bin:/usr/bin:/bin" HOME=/tmp/ht_home HERMES_HOME=/tmp/ht_home \
+  venv/bin/python -m pytest tests/agent/test_minimax_provider.py -q   # expect failures
+git stash pop                                            # restore, re-run, expect green
+```
+
+Cover four behaviours per model: requested effort reaches `output_config`, an
+explicit off/`none`/`minimal` clamps to the minimum instead of the server
+default, unset stays unset, and lookalike ids (`<id>0`, `<id>.1`, `<id>x`) stay
+False. Match the existing class's `_kwargs` helper so the new cases inherit the
+real `build_anthropic_kwargs` path rather than a hand-rolled mock.
 
 ## Verifying
+
+`scripts/probe_effort_binding.py <model-id>` reports what Hermes would send for
+that model on both routes, and with `--measure` samples reasoning tokens across
+effort levels against the live `/v1` endpoint. Run the free layer before spending
+credits on the measurement. Run it from a file via `terminal` when sampling
+several arms: a multi-arm live probe outruns the `execute_code` time limit and
+takes the kernel down with it.
 
 ```python
 import sys; sys.path.insert(0, "~/.hermes/hermes-agent")

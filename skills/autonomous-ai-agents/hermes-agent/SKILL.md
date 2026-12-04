@@ -97,6 +97,7 @@ Profiles use `~/.hermes/profiles/<name>/` with the same layout. When a profile i
 | The agent over-verifies, re-runs, or never converges — diagnosis plus the four fix layers (prompt mandate, guardrails, budgets, stop condition) | `references/agent-behavior-tuning.md` |
 | AGENTS.md / .hermes.md / CLAUDE.md project rules | `references/project-context-files.md` |
 | A second agent profile: creating one, giving it a persona, or finding/reading its SOUL.md | skill `hermes-second-profile-setup` |
+| Packaging a profile (and any local core patches) into a git repo to install on another Hermes; refreshing that repo from a live profile | `references/profile-distributions.md` |
 | Secret redaction, PII, approval modes, "reset permissions" | `references/security-privacy.md` |
 | Delegation, cron, curator, kanban | `references/background-systems.md` |
 | MCP servers (add, catalog, `hermes mcp`) | `references/native-mcp.md` |
@@ -200,7 +201,7 @@ terminal(command="tmux new-session -d -s resumed 'hermes --resume 20260225_14305
 - **Use tmux for interactive sessions** — raw PTY mode has `\r` vs `\n` issues with prompt_toolkit
 - **For scheduled tasks**, use the `cronjob` tool instead of spawning — handles delivery and retry
 - **"delegate_task is capped at N" reports** — see `references/delegate-task-concurrency-diagnosis.md`. Three real cap paths in Hermes; if none fired, the model is self-limiting and rationalising it as "the runtime caps."
-- **"What is my compression threshold / when does compaction fire?"** — see `references/configuration.md` → "Context compression trigger". `threshold` is a window fraction, `threshold_tokens` is a ceiling on top of it; compute the real number instead of reading the raw config. `scripts/compression-trigger.py` does it from the live config.
+- **"What is my compression threshold / when does compaction fire?"** — see `references/configuration.md` → "Context compression trigger". `threshold` is a window fraction, `threshold_tokens` is a ceiling on top of it; compute the real number instead of reading the raw config. `scripts/compression-trigger.py` does it from the live config — run it with `HERMES_HOME` exported for the active profile, or it reads the default profile's config.
 - **"Can $external_app use my Nous Portal subscription / OAuth?"** — see `references/portal-auth-for-third-party-apps.md`. Walk the user through three layers (plugin-vs-app, what Portal actually exposes, local-broker-proxy option).
 
 ## Surfaces (quick orientation)

@@ -66,9 +66,9 @@ Two traps that cost time:
 - The **profile** `config.yaml` is authoritative; the global `~/.hermes/config.yaml` `web:` section
   does NOT apply to the profile. Set keys with `hermes config set` (the `patch`/`write_file` tools
   refuse to touch a Hermes config file).
-- The `BRAVE_SEARCH_API_KEY` that was in `.env` was **invalid** (Brave returned HTTP 422
-  `SUBSCRIPTION_TOKEN_INVALID` for it) and has been removed. Leaving such a key set means autodetect
-  re-picks brave-free if the explicit selection is ever cleared.
+- The `BRAVE_SEARCH_API_KEY` in `.env` is **invalid** (Brave returns HTTP 422
+  `SUBSCRIPTION_TOKEN_INVALID` for it). Leaving it set means autodetect re-picks brave-free if the
+  explicit selection is ever cleared. Harmless while the selection is pinned.
 
 Remaining alternatives if keenable rate-limits: `web.search_backend: minimax` (the
 `hermes-minimax-search` catalog plugin; no CAPTCHA, unlike Brave's 2k/mo), browser tools
@@ -113,6 +113,31 @@ message, two consecutive user-role messages. `temperature` is silently ignored â
 and `temperature: 0.0` alongside adaptive thinking is accepted without error.
 
 Accepted effort levels: `low | medium | high | xhigh | max`.
+
+## Calling a model directly (bypassing Hermes)
+
+To compare models, benchmark them, or script a prompt, call the
+Anthropic-compat endpoint yourself instead of routing through Hermes: the
+model under test then differs from the model running the test.
+
+- Base URL `https://api.minimax.io/anthropic`, path `/v1/messages`.
+- Auth is the plan key, as a bearer token, with `anthropic-version:
+  2023-06-01` alongside it.
+- Body: `model`, `max_tokens`, `messages`, and optionally
+  `output_config.effort` (`low | medium | high | xhigh | max`).
+- Omit `thinking` entirely; passing `thinking.type` fails on M3.1-Flash.
+- The response carries `usage.input_tokens` / `usage.output_tokens` for
+  the token cost per call and `content[].text` for the reply.
+- `GET https://api.minimax.io/v1/models` lists what the key can reach
+  (`data[].id`: M3.1-Flash, M3, M2.7, M2.5, M2.1, M2, plus `-highspeed`
+  variants).
+
+Run the comparison with `output_config.effort: low` unless the question
+is about reasoning quality. The effort knob dominates both latency and
+output tokens, so comparing across effort levels measures the knob, not
+the models.
+
+Method for a model bake-off: `references/model-bakeoff.md`.
 
 ## Image understanding
 

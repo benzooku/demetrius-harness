@@ -36,7 +36,7 @@ A rebuild is only required when you change something **outside** that
 directory - e.g. `home/packages.nix` (new binaries, JDK versions):
 
 ```bash
-echo $SUDO_PW | sudo -S nixos-rebuild switch --flake ~/nixos#main
+printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake ~/nixos#main
 ```
 
 `~/.config/nvim/...` and `~/nixos/home/nvim/...` are the SAME files - the
@@ -96,10 +96,10 @@ quotes, apostrophes and newlines have to survive both.
 - `lua/config/java.lua` - resolves the Nix store JDK and exports `JAVA_HOME`
   for JDTLS.
 - `lua/plugins/linting.lua` - checkstyle through nvim-lint.
-- `checkstyle/checkstyle-sheet1.xml` - the checkstyle ruleset (the course's
-  "Prog Sheet 1"). The indentation width comes from a properties file that
-  nvim writes from `config.indent`. Later sheets sit next to it as
-  `checkstyle-sheet2.xml`.
+- `checkstyle/checkstyle-sheet1.xml` and `checkstyle/checkstyle-sheet2.xml` -
+  the course's rulesets ("Prog Sheet 1" / "Prog Sheet 2"). The indentation
+  width comes from a properties file that nvim writes from `config.indent`.
+  `lua/plugins/linting.lua` points at the sheet currently being worked on.
 
 See `references/indentation.md` for the full indentation model and
 `references/java-toolchain.md` for the Java/Maven/JDTLS/checkstyle setup.

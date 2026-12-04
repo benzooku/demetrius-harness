@@ -1,44 +1,44 @@
 model:
   default: MiniMax-M3.1-Flash
   provider: minimax
-  base_url: https://api.minimax.io/anthropic
-  api_mode: anthropic_messages
+  base_url: https://api.minimax.io/v1
+  api_mode: chat_completions
 agent:
   execution_guidance:
-  - gpt
-  - codex
-  - grok
-  - deepseek
-  - kimi
-  - qwen
-  - glm
-  - mimo
-  - mistral
-  - muse
+    - gpt
+    - codex
+    - grok
+    - deepseek
+    - kimi
+    - qwen
+    - glm
+    - mimo
+    - mistral
+    - muse
   max_turns: 400
   run_budget_seconds: 10800
   verbose: false
   reasoning_effort: medium
   disabled_toolsets:
-  - browser
-  - camofox
+    - browser
+    - camofox
 goals:
   max_turns: 40
 verification_budget:
   max_tool_calls_per_turn: 40
   max_build_runs_per_turn: 8
   models:
-  - gpt
-  - codex
-  - grok
-  - deepseek
-  - kimi
-  - qwen
-  - glm
-  - minimax
-  - mimo
-  - mistral
-  - muse
+    - gpt
+    - codex
+    - grok
+    - deepseek
+    - kimi
+    - qwen
+    - glm
+    - minimax
+    - mimo
+    - mistral
+    - muse
 memory:
   memory_enabled: true
   user_profile_enabled: true
@@ -49,10 +49,10 @@ memory:
   flush_min_turns: 6
 skills:
   auto_load:
-  - unslop
-  - ponytail
-  - act-dont-verify
-  - harness-continuity
+    - unslop
+    - ponytail
+    - act-dont-verify
+    - harness-continuity
   disabled: []
 delegation:
   max_iterations: 400
@@ -60,38 +60,68 @@ delegation:
   oneshot_max_children: 4
   provider: minimax
   model: MiniMax-M3.1-Flash
+  base_url: https://api.minimax.io/anthropic
+  api_mode: anthropic_messages
 gateway:
   multiplex_profiles: true
   profile_routes:
-  - name: lena-lane
-    platform: discord
-    chat_id: '1563323660050366595'
-    profile: lena
-    bot_profile: default
+    - name: lena-lane
+      platform: discord
+      chat_id: '1563323660050366595'
+      profile: lena
+      bot_profile: default
 known_plugin_toolsets:
   webhook:
-  - camofox
+    - camofox
 _left_core_scoped:
-- camofox
+  - camofox
 plugins:
   enabled:
-  - camofox
+    - camofox
+    - honcho
   disabled: []
   entries:
     grounded-recall:
-      enabled: true
       settings:
         enabled: true
         roots:
-        - ~/vault
+          - ~/vault
         budget: compact
         sessions_lookback_days: 3
         max_context_chars: 2000
-        sessions_enabled: true
-        rule_enabled: true
         key_facts_file: $HERMES_HOME/KEY-FACTS.md
         key_facts_max_chars: 4000
-    lsp-navigate:
-      enabled: true
 _left_core_installed:
-- camofox
+  - camofox
+_left_core_used:
+  - camofox
+_config_version: 56
+telemetry:
+  shared_metrics:
+    enabled: true
+    send: true
+    offer_version: 2
+onboarding:
+  seen:
+    profile_build_offered: true
+approvals:
+  mode: "off"
+web:
+  search_backend: keenable
+  extract_backend: keenable
+model_aliases:
+  m4:
+    model: MiniMax-M4
+    provider: minimax
+    base_url: https://api.minimax.io/v1
+    key_env: MINIMAX_API_KEY
+model_overrides:
+  minimax:
+    MiniMax-M4:
+      context_window: 1000000
+      supports_tools: true
+      supports_reasoning: true
+compression:
+  target_ratio: 0.15
+  threshold: 0.6
+  threshold_tokens: 600000

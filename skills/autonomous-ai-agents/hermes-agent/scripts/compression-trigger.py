@@ -3,7 +3,12 @@
 
 Run from the Hermes checkout root:
 
-    cd ~/.hermes/hermes-agent && venv/bin/python <path-to-this-script>
+    cd ~/.hermes/hermes-agent && HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}" \
+        venv/bin/python <path-to-this-script>
+
+Under a profile, HERMES_HOME must point at the profile dir (e.g.
+~/.hermes/profiles/<name>) or the probe reads the DEFAULT profile's config and
+reports another model's trigger.
 
 Uses the repo's OWN resolver (`_compute_threshold_tokens`) and context-window
 table, so the printed number matches what the running agent will do. A raw

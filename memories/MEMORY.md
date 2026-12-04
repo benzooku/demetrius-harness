@@ -1,4 +1,4 @@
-**t480s** (NixOS, 192.168.178.94 LAN / 100.98.67.52 tailnet, SSH 'ben', sudo '$SUDO_PW'): deploy `echo $SUDO_PW | sudo -S nixos-rebuild switch --flake ~/nixos#main`; AGS ~/nixos/home/ags. Sleeps when idle -> unreachable. `~/nixos` IS a git repo (master).
+**t480s** (NixOS, 192.168.178.94 LAN / 100.98.67.52 tailnet, SSH 'ben', sudo password in $SUDO_PW): deploy `printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake ~/nixos#main`; AGS ~/nixos/home/ags. Sleeps when idle -> unreachable. `~/nixos` IS a git repo (master).
 §
 **blackgem_v2:** spine in .hermes/PROJECT.md + CONTEXT.md + BINDINGS.md; checkers spine-lint/wiki-stale in ~/.hermes/bin. FW corpus canonical = ~/vault/blackgem/future-work (vault repo main); app-repo design/v2/14-FUTURE-WORK/ is a leftover to delete; spine-lint on development needs `--fw-dir ~/vault/blackgem/future-work`. E2E blocked: seed apps/e2e/.auth/ vs Playwright e2e/.auth/; PHX_SERVER=1 + :4100. `mix precommit` fixed 2026-11-28 + CI.
 §

@@ -1,0 +1,405 @@
+From 4a5bca95616628bc12752bf332a2fa2bbfdf5df4 Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Thu, 3 Dec 2026 19:04:20 +0100
+Subject: [PATCH 1/2] fix(minimax): send output_config.effort to MiniMax-M3.1
+ (adaptive thinking contract)
+
+Re-apply of the branch delta after `hermes update` clobbered it a third time
+(checkout was at a detached HEAD past the patched tree).
+
+Two routes need it:
+- Anthropic route: M3.1 gets thinking.type=adaptive + output_config.effort
+  instead of the legacy thinking.budget_tokens shape, which MiniMax ignores.
+- OpenAI /v1 route: the provider profile only wired reasoning controls for the
+  exact model id "minimax-m3", so M3.1-Flash received no reasoning field at
+  all. M3.1 now sends a top-level reasoning_effort, clamped to the levels the
+  route accepts (M3.1 cannot disable thinking).
+
+Verified: build_anthropic_kwargs emits output_config.effort=medium/xhigh for
+MiniMax-M3.1-Flash; build_kwargs on /v1 emits reasoning_effort=medium/xhigh.
+M3 and M3.10 are still correctly rejected by the adaptive-model check.
+---
+ agent/anthropic_adapter.py                    | 30 ++++---
+ agent/anthropic_endpoints.py                  | 15 ++++
+ agent/reasoning_effort.py                     |  3 +
+ plugins/model-providers/minimax/__init__.py   | 24 +++--
+ tests/agent/test_minimax_provider.py          | 88 +++++++++++++++++-
+ .../model_providers/test_minimax_profile.py   | 90 +++++++++++++++++++
+ 6 files changed, 231 insertions(+), 19 deletions(-)
+
+diff --git a/agent/anthropic_adapter.py b/agent/anthropic_adapter.py
+index b538cf679c..603d7a1a7b 100644
+--- a/agent/anthropic_adapter.py
++++ b/agent/anthropic_adapter.py
+@@ -21,13 +21,14 @@ from agent.anthropic_credentials import _is_oauth_token, anthropic_route_is_oaut
+ from agent.anthropic_endpoints import (
+     _base_url_needs_context_1m_beta, _is_azure_anthropic_endpoint, _is_kimi_coding_endpoint,
+     _is_minimax_anthropic_endpoint, _is_nous_portal_endpoint, _is_opencode_endpoint,
+-    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _normalize_base_url_text,
+-    _requires_bearer_auth,
++    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _model_name_is_minimax_adaptive,
++    _normalize_base_url_text, _requires_bearer_auth,
+ )
+ from agent.anthropic_message_convert import (
+     convert_messages_to_anthropic, convert_tools_to_anthropic, normalize_model_name,
+ )
+ from agent.errors import EmptyStreamError
++from agent.reasoning_effort import requested_effort
+ from agent.tool_history_as_text import tool_history_for_request
+ 
+ from hermes_cli.version_info import get_version_info
+@@ -86,8 +87,8 @@ ADAPTIVE_EFFORT_MAP = {
+ # top_k. Newer releases share no common version substring, so an allowlist of "modern" versions
+ # would go stale and silently route a new model down the legacy path: unknown Claude models
+ # DEFAULT to the modern contract and only explicit *legacy* lists are kept (mirroring
+-# _get_anthropic_max_output's default-to-newest). Non-Claude Anthropic-Messages models (minimax,
+-# qwen3, GLM, ...) fall through to the legacy manual-thinking path, which they need.
++# _get_anthropic_max_output's default-to-newest). Kimi/Moonshot and MiniMax M3.1 also use adaptive
++# thinking; other non-Claude models (MiniMax M3/M2.x, qwen3, GLM, ...) keep the manual path.
+ # Older Claude families that need manual thinking (budget_tokens only); ``claude-3`` covers
+ # 3/3.5/3.7 and the ``-2025`` entries are date-stamped 4.0 ids.
+ _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS = (
+@@ -174,8 +175,9 @@ def _resolve_anthropic_messages_max_tokens(requested, model: str, context_length
+ def _supports_adaptive_thinking(model: str) -> bool:
+     """True for Claude models using adaptive thinking (4.6+): unknown Claude models default to
+     adaptive, the explicit legacy list stays manual, and non-Claude models return False — except
+-    Kimi/Moonshot, whose Anthropic-compatible endpoints implement the adaptive contract."""
+-    return _model_name_is_kimi_family(model) or (
++    Kimi/Moonshot and the MiniMax M3.1 line, whose Anthropic-compatible endpoints implement the adaptive
++    contract (``output_config.effort``)."""
++    return _model_name_is_kimi_family(model) or _model_name_is_minimax_adaptive(model) or (
+         _is_claude_model(model) and not _model_matches(model, _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS)
+     )
+ 
+@@ -684,10 +686,16 @@ def _apply_claude_code_identity(system, anthropic_tools, anthropic_messages, to_
+ 
+ def _thinking_kwargs(reasoning_config: dict[str, Any], model: str, effective_max_tokens: int) -> dict[str, Any]:
+     """Map ``reasoning_config`` to Anthropic thinking kwargs. Adaptive models (Claude 4.6+,
+-    Kimi/Moonshot) get ``thinking.type=adaptive`` + ``output_config.effort``; older models and
+-    manual-only compat endpoints (MiniMax) get budget_tokens. Haiku through 4.5 gets none. On
++    Kimi/Moonshot, MiniMax M3.1) get ``thinking.type=adaptive`` + ``output_config.effort``; older
++    models and manual compat models (MiniMax M3/M2.x) get budget_tokens. Haiku through 4.5 gets none. On
+     4.7+ ``thinking.display`` defaults to "omitted", hiding the reasoning Hermes shows in its CLI,
+     so "summarized" is requested to keep the activity feed populated."""
++    if _model_name_is_minimax_adaptive(model) and (
++        reasoning_config.get("enabled") is False or requested_effort(reasoning_config) == "none"
++    ):
++        # M3.1 cannot disable thinking. Omission selects server-default max, so an explicit
++        # off request gets the minimum supported reasoning instead; unset stays untouched.
++        return {"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "low"}}
+     if reasoning_config.get("enabled") is False:
+         # Adaptive models think by DEFAULT, so omitting the parameter is not a disable — the user
+         # silently keeps paying. Mandatory-thinking models 400 on the disable, so they keep the
+@@ -759,8 +767,10 @@ def build_anthropic_kwargs(
+             }
+     # Map reasoning_config to Anthropic's thinking parameter. Claude 4.6+ models use adaptive thinking +
+     # output_config.effort. Older models use manual thinking with budget_tokens. MiniMax Anthropic-compat
+-    # endpoints support thinking (manual mode only, not adaptive). Haiku through 4.5 gets no thinking
+-    # request; Haiku 5.5+ is adaptive. Kimi / Moonshot models also use adaptive thinking: their Anthropic-compatible
++    # endpoints support manual thinking for M3/M2.x; the M3.1 line is adaptive (effort, default max,
++    # and thinking cannot be disabled: explicit off requests low, while unset keeps the default).
++    # Haiku through 4.5 gets no thinking request; Haiku 5.5+ is adaptive.
++    # Kimi / Moonshot models also use adaptive thinking: their Anthropic-compatible
+     # endpoints (api.moonshot.cn/anthropic, api.kimi.com/coding) accept ``thinking.type="adaptive"`` +
+     # ``output_config.effort``, and the replay-validation 400s that originally motivated dropping the
+     # parameter (#13848) no longer occur. (Kimi on chat_completions enables thinking via extra_body in the
+diff --git a/agent/anthropic_endpoints.py b/agent/anthropic_endpoints.py
+index d8a7152f3e..d06ce4d843 100644
+--- a/agent/anthropic_endpoints.py
++++ b/agent/anthropic_endpoints.py
+@@ -60,6 +60,21 @@ def _model_name_is_kimi_family(model: str | None) -> bool:
+     return bool(m) and (m in _KIMI_FAMILY_EXACT_SLUGS or m.startswith(_KIMI_FAMILY_MODEL_PREFIXES))
+ 
+ 
++# MiniMax models whose Anthropic-compatible API implements the adaptive-thinking contract:
++# ``output_config.effort`` in low/medium/high/xhigh/max (default max) and thinking that cannot be
++# disabled (``thinking: {"type": "disabled"}`` -> HTTP 400 "requires adaptive thinking"). Documented
++# for ``MiniMax-M3.1-Flash-Preview`` (platform.minimax.io/docs/guides/text-generation#thinking);
++# matched as the M3.1 release line so the GA name inherits it. M3/M2.x keep budget_tokens.
++_MINIMAX_ADAPTIVE_MODEL_PREFIXES = ("minimax-m3.1", "minimax-m3-1")
++
++
++def _model_name_is_minimax_adaptive(model: str | None) -> bool:
++    if not isinstance(model, str):
++        return False
++    m = model.strip().lower().rsplit("/", 1)[-1]  # ``minimax/MiniMax-M3.1-...`` -> ``minimax-m3.1-...``
++    return any(m == prefix or m.startswith(prefix + "-") for prefix in _MINIMAX_ADAPTIVE_MODEL_PREFIXES)
++
++
+ def _is_kimi_family_endpoint(base_url: str | None, model: str | None = None) -> bool:
+     """Any Kimi / Moonshot Anthropic-Messages endpoint: the /coding endpoint, any api.kimi.com /
+     moonshot.ai / moonshot.cn host, or any endpoint (e.g. a private gateway) whose *model* is in
+diff --git a/agent/reasoning_effort.py b/agent/reasoning_effort.py
+index 22f0776c67..deca344e28 100644
+--- a/agent/reasoning_effort.py
++++ b/agent/reasoning_effort.py
+@@ -59,6 +59,9 @@ KIMI_K3_EFFORTS: tuple[str, ...] = ("low", "high", "max")
+ KIMI_K2_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
+ KIMI_K3_OVERRIDES: dict[str, str] = {"medium": "high", "xhigh": "max"}
+ 
++#: MiniMax M3.1 Chat Completions: mandatory thinking, default max when effort is omitted.
++MINIMAX_M31_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
++
+ #: OpenCode "Ox Alpha" (x-preview-f-free): thinking cannot be disabled and the wire accepts
+ #: exactly low/high/max (medium/none/xhigh 400); xhigh rounds up.
+ OX_ALPHA_EFFORTS: tuple[str, ...] = ("low", "high", "max")
+diff --git a/plugins/model-providers/minimax/__init__.py b/plugins/model-providers/minimax/__init__.py
+index 27e1dd12da..072e4b50a4 100644
+--- a/plugins/model-providers/minimax/__init__.py
++++ b/plugins/model-providers/minimax/__init__.py
+@@ -1,13 +1,15 @@
+ """MiniMax provider profiles (international, China, OAuth).
+ 
+ Default routes use anthropic_messages (base URLs end in /anthropic). Users can
+-opt MiniMax-M3 into the OpenAI-compatible https://api.minimax.io/v1 route,
+-which needs MiniMax-specific reasoning controls in extra_body.
++opt MiniMax-M3 or M3.1 into the OpenAI-compatible https://api.minimax.io/v1
++route; M3 uses a thinking toggle, while M3.1 accepts reasoning_effort.
+ """
+ 
+ from typing import Any
+ from urllib.parse import urlparse
+ 
++from agent.anthropic_endpoints import _model_name_is_minimax_adaptive
++from agent.reasoning_effort import MINIMAX_M31_EFFORTS, clamp_effort, requested_effort
+ from providers import register_provider
+ from providers.base import ProviderProfile
+ 
+@@ -18,16 +20,26 @@ def _is_minimax_global_openai_base_url(base_url: str | None) -> bool:
+ 
+ 
+ class MiniMaxProfile(ProviderProfile):
+-    """MiniMax — M3 OpenAI-compatible reasoning controls."""
++    """MiniMax — model-specific OpenAI-compatible reasoning controls."""
+ 
+     def build_api_kwargs_extras(
+         self, *, reasoning_config: dict | None = None, model: str | None = None,
+         base_url: str | None = None, **context: Any,
+     ) -> tuple[dict[str, Any], dict[str, Any]]:
+-        """M3 on api.minimax.io/v1 keeps thinking inline unless ``reasoning_split``
+-        is sent; effort levels only select adaptive vs disabled ``thinking``."""
++        """M3 needs ``reasoning_split`` and a thinking toggle; M3.1 already splits
++        reasoning and accepts graded effort, but rejects disabled thinking."""
++        if not _is_minimax_global_openai_base_url(base_url):
++            return {}, {}
++        if _model_name_is_minimax_adaptive(model):
++            # M3.1 cannot disable thinking. Clamp explicit off to its minimum effort;
++            # only an unset preference should keep the server's default (max).
++            effort = requested_effort(reasoning_config)
++            if isinstance(reasoning_config, dict) and reasoning_config.get("enabled") is False:
++                effort = "none"
++            clamped = clamp_effort(effort, MINIMAX_M31_EFFORTS)
++            return ({}, {"reasoning_effort": clamped}) if clamped in MINIMAX_M31_EFFORTS else ({}, {})
+         is_m3 = str(model or "").strip().lower() in {"minimax-m3", "minimax/minimax-m3"}
+-        if not _is_minimax_global_openai_base_url(base_url) or not is_m3:
++        if not is_m3:
+             return {}, {}
+         extra_body: dict[str, Any] = {"reasoning_split": True}
+         if isinstance(reasoning_config, dict) and reasoning_config.get("enabled") is False:
+diff --git a/tests/agent/test_minimax_provider.py b/tests/agent/test_minimax_provider.py
+index a2cc480c02..b8abbde965 100644
+--- a/tests/agent/test_minimax_provider.py
++++ b/tests/agent/test_minimax_provider.py
+@@ -32,12 +32,12 @@ class TestMinimaxM3StaleCacheGuard:
+ 
+ 
+ class TestMinimaxThinkingSupport:
+-    """Verify that MiniMax gets manual thinking (not adaptive).
++    """Verify that older MiniMax models retain manual thinking.
+ 
+     MiniMax's Anthropic-compat endpoint officially supports the thinking
+     parameter (https://platform.minimax.io/docs/api-reference/text-anthropic-api).
+-    It should get manual thinking (type=enabled + budget_tokens), NOT adaptive
+-    thinking (which is Claude 4.6-only).
++    M2.x should retain manual thinking (type=enabled + budget_tokens); the M3.1
++    adaptive-thinking contract is tested separately below.
+     """
+ 
+     def test_minimax_m27_gets_manual_thinking(self):
+@@ -60,6 +60,88 @@ class TestMinimaxThinkingSupport:
+ 
+ 
+ 
++class TestMinimaxM31AdaptiveEffort:
++    """MiniMax-M3.1-Flash (including Preview) speaks the adaptive contract: ``output_config.effort`` in
++    low/medium/high/xhigh/max with a default of ``max``, and thinking that cannot be disabled
++    (``thinking: {"type": "disabled"}`` -> HTTP 400 "requires adaptive thinking").
++    https://platform.minimax.io/docs/guides/text-generation#thinking
++
++    Before this, M3.1 fell through to the manual budget_tokens path, which MiniMax accepts but
++    does not map to effort: every Hermes turn ran at the server default (max), whatever
++    ``/reasoning`` said.
++    """
++
++    M31 = ("MiniMax-M3.1-Flash", "minimax/MiniMax-M3.1-Flash",
++           "MiniMax-M3.1-Flash-Preview", "minimax/MiniMax-M3.1-Flash-Preview", "MiniMax-M3.1")
++
++    def _kwargs(self, model, reasoning_config):
++        from agent.anthropic_adapter import build_anthropic_kwargs
++        return build_anthropic_kwargs(
++            model=model,
++            messages=[{"role": "user", "content": "hello"}],
++            tools=None,
++            max_tokens=4096,
++            reasoning_config=reasoning_config,
++            base_url="https://api.minimax.io/anthropic",
++        )
++
++    def test_m31_sends_the_requested_effort(self):
++        for model in self.M31:
++            for effort in ("low", "medium", "high", "xhigh", "max"):
++                kwargs = self._kwargs(model, {"enabled": True, "effort": effort})
++                assert kwargs["output_config"] == {"effort": effort}, (model, effort)
++                assert kwargs["thinking"]["type"] == "adaptive", model
++                assert "budget_tokens" not in kwargs["thinking"], model
++
++    def test_m31_minimal_maps_to_low_not_the_max_default(self):
++        kwargs = self._kwargs("MiniMax-M3.1-Flash-Preview", {"enabled": True, "effort": "minimal"})
++        assert kwargs["output_config"] == {"effort": "low"}
++
++    def test_m31_explicit_off_requests_minimum_reasoning(self):
++        """M3.1 cannot stop thinking; explicit off must not fall back to server-default max."""
++        import hermes_yaml as yaml
++        from hermes_constants import parse_reasoning_effort
++
++        configs = [
++            {"enabled": False}, {"enabled": False, "effort": "high"},
++            {"effort": "none"}, {"enabled": True, "effort": " NONE "},
++            *(parse_reasoning_effort(value) for value in ("none", "disabled", False)),
++            parse_reasoning_effort(yaml.safe_load("off")),
++        ]
++        for model in self.M31:
++            for config in configs:
++                kwargs = self._kwargs(model, config)
++                assert kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}, (model, config)
++                assert kwargs["output_config"] == {"effort": "low"}, (model, config)
++
++    def test_m31_unset_keeps_the_server_default(self):
++        for model in self.M31:
++            for config in (None, {}):
++                kwargs = self._kwargs(model, config)
++                assert "thinking" not in kwargs, (model, config)
++                assert "output_config" not in kwargs, (model, config)
++        assert self._kwargs(self.M31[0], {"enabled": True})["output_config"] == {"effort": "medium"}
++
++    def test_m3_and_m2_keep_manual_thinking(self):
++        for model in ("MiniMax-M3", "minimax/MiniMax-M3", "MiniMax-M2.7", "MiniMax-M3-Flash"):
++            kwargs = self._kwargs(model, {"enabled": True, "effort": "low"})
++            assert kwargs["thinking"]["type"] == "enabled", model
++            assert "output_config" not in kwargs, model
++            off_kwargs = self._kwargs(model, {"enabled": False})
++            assert "thinking" not in off_kwargs, model
++            assert "output_config" not in off_kwargs, model
++
++    def test_lookalikes_do_not_match(self):
++        from agent.anthropic_endpoints import _model_name_is_minimax_adaptive
++        for m in ("MiniMax-M3", "MiniMax-M3-Flash", "MiniMax-M31", "minimax-m30",
++                  "MiniMax-M3.10", "minimax-m3.11-Flash", "minimax-m3-10", "minimax-m3-1x",
++                  "not-minimax-m3.1", "", None):
++            assert _model_name_is_minimax_adaptive(m) is False, m
++        for m in ("MiniMax-M3.1-Flash", "minimax/MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash-Preview", "minimax-m3.1", "MiniMax-M3-1", "minimax/minimax-m3.1-x",
++                  "vendor/MiniMax-M3.1-20260901", "MiniMax-M3-1-Flash-Preview"):
++            assert _model_name_is_minimax_adaptive(m) is True, m
++
++
+ class TestMinimaxBetaHeaders:
+     """MiniMax Anthropic-compat endpoints reject fine-grained-tool-streaming beta.
+ 
+diff --git a/tests/plugins/model_providers/test_minimax_profile.py b/tests/plugins/model_providers/test_minimax_profile.py
+index 59acb1cc24..b1b5ffb632 100644
+--- a/tests/plugins/model_providers/test_minimax_profile.py
++++ b/tests/plugins/model_providers/test_minimax_profile.py
+@@ -149,3 +149,93 @@ class TestMinimaxOauthAliases:
+         for alias in ("minimax_oauth", "minimax-portal", "minimax-global"):
+             resolved = providers.get_provider_profile(alias)
+             assert resolved is not None and resolved.name == "minimax-oauth", alias
++
++
++def test_m31_chat_completions_effort_reaches_wire(minimax_profile):
++    """PR #127088: the sibling /v1 route must transmit effort without a forbidden disable.
++
++    Exercise real provider discovery, the transport and SDK serialization against a
++    local HTTP transport; no MiniMax credentials or live inference are needed.
++    """
++    import json
++
++    import httpx
++    import hermes_yaml as yaml
++    from openai import OpenAI
++    from hermes_constants import parse_reasoning_effort
++    from agent.transports.chat_completions import ChatCompletionsTransport
++
++    profile, _ = minimax_profile
++    bodies = []
++
++    def capture(request):
++        assert request.url.path == "/v1/chat/completions"
++        bodies.append(json.loads(request.content))
++        return httpx.Response(200, json={
++            "id": "test", "object": "chat.completion", "created": 0,
++            "model": bodies[-1]["model"],
++            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
++                         "finish_reason": "stop"}],
++        })
++
++    cases = [
++        ({"enabled": True, "effort": effort}, expected)
++        for effort, expected in (
++            ("low", "low"), ("medium", "medium"), ("high", "high"),
++            ("xhigh", "xhigh"), ("max", "max"), ("minimal", "low"), ("ultra", "max"),
++        )
++    ] + [(config, None) for config in (
++        None, {}, {"enabled": True}, {"effort": "invalid"},
++    )] + [(config, "low") for config in (
++        {"enabled": False}, {"enabled": False, "effort": "high"},
++        {"effort": "none"}, {"enabled": True, "effort": " NONE "},
++        *(parse_reasoning_effort(value) for value in ("none", "disabled", False)),
++        parse_reasoning_effort(yaml.safe_load("off")),
++    )]
++    with OpenAI(api_key="test-only", base_url="https://api.minimax.io/v1",
++                http_client=httpx.Client(transport=httpx.MockTransport(capture))) as client:
++        for model in ("MiniMax-M3.1-Flash", "minimax/MiniMax-M3.1-Flash",
++                      "MiniMax-M3.1-Flash-Preview", "minimax/MiniMax-M3.1-Flash-Preview",
++                      "MiniMax-M3.1", "MiniMax-M3-1", "vendor/MiniMax-M3-1-Flash-Preview"):
++            for config, expected in cases:
++                kwargs = ChatCompletionsTransport().build_kwargs(
++                    model=model, messages=[{"role": "user", "content": "ping"}],
++                    provider_profile=profile, reasoning_config=config,
++                    base_url="https://api.minimax.io/v1/",
++                )
++                client.chat.completions.create(**kwargs)
++                body = bodies[-1]
++                assert body.get("reasoning_effort") == expected, (model, config, body)
++                if expected is None:
++                    assert "reasoning_effort" not in body
++                assert not {"thinking", "reasoning", "output_config", "extra_body"} & body.keys()
++
++
++def test_m31_openai_effort_preserves_sibling_contracts(minimax_profile):
++    """M3 keeps its toggle; M2, version lookalikes and other routes remain untouched."""
++    from agent.transports.chat_completions import ChatCompletionsTransport
++
++    profile, _ = minimax_profile
++    global_route = "https://api.minimax.io/v1"
++    for model, base_url in [
++        (model, global_route) for model in (
++            "MiniMax-M3", "minimax/MiniMax-M3", "MiniMax-M2.7", "MiniMax-M3-Flash",
++            "MiniMax-M3.10", "MiniMax-M3.11-Flash", "MiniMax-M3-10", "MiniMax-M3-1x",
++            "not-minimax-m3.1", "vendor/other-model",
++        )
++    ] + [("MiniMax-M3.1-Flash-Preview", route) for route in (
++        "https://api.minimax.io/anthropic", "https://api.minimaxi.com/v1",
++        "https://api.minimax.io.example.com/v1", "https://api.minimax.io/v1/other",
++    )]:
++        for config in (None, {"enabled": True, "effort": "low"}, {"enabled": False}):
++            kwargs = ChatCompletionsTransport().build_kwargs(
++                model=model, messages=[{"role": "user", "content": "ping"}],
++                provider_profile=profile, reasoning_config=config, base_url=base_url,
++            )
++            expected = {}
++            if model in ("MiniMax-M3", "minimax/MiniMax-M3"):
++                expected["reasoning_split"] = True
++                if config is not None:
++                    expected["thinking"] = {"type": "adaptive" if config["enabled"] else "disabled"}
++            assert kwargs.get("extra_body", {}) == expected, (model, base_url, config)
++            assert "reasoning_effort" not in kwargs

@@ -65,6 +65,45 @@ anything written down there is reachable without being remembered.
   (Sonde 2 not switching). The airbag lamp needs VAG address 15, so
   VAG-COM 3.11.
 
+## Models (measured 2026-12-02, changed 2026-12-03)
+
+**Everything runs `MiniMax-M3.1-Flash`** — session and subagents alike.
+Two routes, one model:
+
+| role | model | base_url | api_mode | effort |
+|---|---|---|---|---|
+| main session | `MiniMax-M3.1-Flash` | `https://api.minimax.io/v1` | `chat_completions` | `xhigh` |
+| subagents (reviewer) | `MiniMax-M3.1-Flash` | `https://api.minimax.io/anthropic` | `anthropic_messages` | `medium` |
+
+M3.1 is the adaptive family: `output_config.effort` binds
+(low/medium/high/xhigh/max), `thinking.budget_tokens` is ignored, and
+thinking cannot be switched off. On the `/v1` route the effort rides in
+the top-level `reasoning_effort` field, on the anthropic route in
+`output_config.effort`.
+
+The `/v1` route answers in ~2s and puts the reasoning in
+`reasoning_content`; the anthropic route returns `thinking` blocks.
+
+Review quality, planted-bug task, graded by hand:
+
+| model | contract | planted found | false positives | out tok |
+|---|---|---|---|---|
+| **M3.1-Flash** | adaptive | **3/3** | 0 | ~3.5k |
+| M3 | effort only, no thinking | 3/3, then 2/3, then 1/3 | 0 | ~0.4k |
+| M3 | adaptive | 0/3 (empty text) | 0 | 0 |
+
+Traps, all measured:
+
+- **M3.1-Flash needs `effort: medium` or better.** At `effort: low` it
+  wrote `_tokens + 1e-12 >= n` and handed out a token the bucket did not
+  have. Never run it at low.
+- **M3/M2.x on the anthropic route return EMPTY text.** They think until
+  `max_tokens` and return zero characters (measured 3/3 samples, ~28k
+  chars of thinking, `stop_reason: max_tokens`, `textlen=0`). An empty
+  reply is a broken model on the wrong route, not a verdict — check
+  `delegation.base_url` and `delegation.api_mode` before suspecting the
+  prompt.
+
 ## People
 
 Friends on Instagram: paullun7, miki.gibu, franzmarotte, malcom_stoemmer,
