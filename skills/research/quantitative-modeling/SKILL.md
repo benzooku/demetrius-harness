@@ -7,7 +7,7 @@ license: MIT
 metadata:
   hermes:
     tags: [math, modeling, simulation, monte-carlo, queueing, bias, german]
-    related_skills: [math-concept-explanation, unslop, responding-to-big-b]
+    related_skills: [math-concept-explanation, unslop, responding-to-the-user]
 ---
 
 # Quantitative modeling of a verbal hypothesis

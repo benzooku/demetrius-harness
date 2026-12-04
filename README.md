@@ -18,7 +18,7 @@ Full walkthrough in `SETUP.md`.
 | `config.yaml` | Model, budgets, and the plugin/skill wiring. |
 | `skills/` | The curated skill set. One canonical skill per capability. |
 | `plugins/` | `lsp-navigate`, `grounded-recall`, plus the user's existing plugin set. |
-| `memory-seed/` | MEMORY.md + USER.md. |
+| `memory-seed/` | A generalized USER.md. Hand-maintained, not copied from a profile. |
 | `patches/hermes-agent/` | The two local Hermes core commits as patches, and how to re-apply them. |
 | `scripts/sync-from-profile.sh` | Refresh this repo from a live profile. |
 | `scripts/apply-agent-patches.sh` | Probe for the core patch, apply it if missing, probe again. |
@@ -28,9 +28,9 @@ Full walkthrough in `SETUP.md`.
 
 **`memory-seed/` is not automatic.** Hermes treats `memories/` as per-user state and
 refuses to overwrite it from a distribution, for good reason: it is where an agent's
-own notes accumulate. So the seed lands as files and you copy them in:
+own notes accumulate. So the seed lands as a file and you copy it in:
 
-    cp memory-seed/MEMORY.md memory-seed/USER.md ~/.hermes/profiles/<name>/memories/
+    cp memory-seed/USER.md ~/.hermes/profiles/<name>/memories/
 
 `KEY-FACTS.md` needs no such step. `grounded-recall` reads it from
 `$HERMES_HOME/KEY-FACTS.md` and injects it directly, which is why the durable facts

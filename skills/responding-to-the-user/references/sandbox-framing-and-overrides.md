@@ -1,6 +1,6 @@
 # Sandbox framing and explicit overrides
 
-Depth for the "paper trading override" rule in `responding-to-big-b` and
+Depth for the "paper trading override" rule in `responding-to-the-user` and
 the general pattern it belongs to.
 
 ---

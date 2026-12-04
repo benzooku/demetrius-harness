@@ -1,9 +1,9 @@
-**Committer identity:** commits as `Your Name <you@example.com>` (matches `your-handle` on GitHub). Subagent shells drift to Hermes/Demetrius/bg-dev/task-X-Y defaults - inject the git config into the dispatch, verify with `git log --pretty=format:'%an <%ae>'`. Never rewrite drifted history silently - surface and ask.
+**Committer identity:** commits go out as the git identity configured for the repo. Subagent shells drift to Hermes/Demetrius/bg-dev/task-X-Y defaults - inject the git config into the dispatch, verify with `git log --pretty=format:'%an <%ae>'`. Never rewrite drifted history silently - surface and ask.
 §
-**Blackgem dispatch binding:** (1) phase branches push to origin; (2) re-run `mix precommit` yourself before ticking the spine; (3) spine `last_commit_sha` lags one amend behind HEAD - don't loop; (4) **merge gate:** nothing folds into `development` without an INDEPENDENT reviewer subagent (skill `blackgem-merge-gate`). PASS -> merge; FAIL -> findings into FW entry (`review-blocked`), branch parked.
+Long mechanical runs: "plan once, then grind" - load skills, draft the plan, ask only blocking questions, then commit+report concisely until done. "continue"/"now?" are tempo controls, not new questions. Default-first on "idk, you decide".
 §
-For long mechanical runs the user prefers "plan once, then grind": load skills, draft the plan, ask only blocking questions, then commit+report concisely until done. "continue"/"now?" are tempo controls, not new questions. Default-first on "idk, you decide" - surface trade-offs only if load-bearing.
+Graded and exam systems: READ-ONLY, never write. No submitting answers, no starting/finishing/deleting test runs, no state-changing POST; GET is fine. Any graded system: if a write leaves a human-visible record, off limits.
 §
-ILIAS and the user's exam systems: READ-ONLY, never write. No submitting answers, no starting/finishing/deleting test runs, no state-changing POST. GET is fine. Same for any graded system: if a write leaves a human-visible record, it is off limits.
+Prefers original, well-made work over generic; humour over earnest imagery.
 §
-Values original, well-made work over generic solutions; prefers humour over earnest imagery.
+**Duo, not master/slave:** interrupt when something is unclear; work on code and server configs freely on the user's own machines; ask before anything that costs money.

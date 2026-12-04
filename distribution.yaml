@@ -6,7 +6,7 @@ description: "The Demetrius harness: curated skills, the lsp-navigate plugin, gr
   \ skill per capability, behaviour pinned in the SOUL, a real language server answering\
   \ 'where is this defined', and the durable key facts injected every session."
 hermes_requires: '>=0.23.0'
-author: the user
+author: the harness maintainer
 license: MIT
 env_requires:
 - name: MINIMAX_API_KEY

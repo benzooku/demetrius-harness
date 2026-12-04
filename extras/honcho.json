@@ -2,7 +2,7 @@
   "baseUrl": "http://localhost:8000",
   "hosts": {
     "hermes": {
-      "peerName": "the user, the user",
+      "peerName": "the user",
       "aiPeer": "Demetrius, Jermaine",
       "workspace": "hermes",
       "pinUserPeer": true,

@@ -55,10 +55,12 @@ Web search and extract need no key: both run on keyless Keenable
 lands as files. Copy them in:
 
 ```bash
-cp ~/.hermes/profiles/hermes2/memory-seed/MEMORY.md \
-   ~/.hermes/profiles/hermes2/memory-seed/USER.md \
+cp ~/.hermes/profiles/hermes2/memory-seed/USER.md \
    ~/.hermes/profiles/hermes2/memories/
 ```
+
+`MEMORY.md` is deliberately absent. It is one person's environment facts, so it stays
+on the machine that owns them; `KEY-FACTS.md` is the part that travels.
 
 `KEY-FACTS.md` needs no step. The `grounded-recall` plugin reads it from
 `$HERMES_HOME/KEY-FACTS.md` and injects it once per session.
@@ -128,11 +130,12 @@ git status --short
 git add -A && git commit
 ```
 
-The script copies `SOUL.md`, `config.yaml`, `KEY-FACTS.md`, `memories/` into
-`memory-seed/`, and mirrors `skills/` and `plugins/` with profile bookkeeping
-(curator state, hub cache, usage counters, locks, bytecode) excluded. It also
-replaces the host sudo password with `$SUDO_PW` and fails if a plaintext one is
-left anywhere in the tree.
+The script copies `SOUL.md`, `config.yaml` and `KEY-FACTS.md`, and mirrors `skills/`
+and `plugins/` with profile bookkeeping (curator state, hub cache, usage counters,
+locks, bytecode) excluded. It replaces the host sudo password with `$SUDO_PW` and
+every name, handle and home path in `IDENTITY_TOKENS` with a generic placeholder, and
+fails if any of them is left in the tree. `memory-seed/USER.md` is hand-maintained
+here; `MEMORY.md` is never copied.
 
 `cron/` is not synced and not shipped.
 

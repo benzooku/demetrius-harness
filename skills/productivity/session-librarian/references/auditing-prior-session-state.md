@@ -6,7 +6,7 @@ never in the prior session's own summary — it is in the on-disk artifacts
 that session was supposed to produce.
 
 This is a READ-ONLY audit unless the user says otherwise. See the
-check-only rule in `responding-to-big-b`.
+check-only rule in `responding-to-the-user`.
 
 ## Where the state lives on this host
 

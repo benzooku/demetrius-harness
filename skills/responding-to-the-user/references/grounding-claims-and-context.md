@@ -1,6 +1,6 @@
 # Grounding claims and context
 
-Depth for four rules in `responding-to-big-b`. Each one exists because a
+Depth for four rules in `responding-to-the-user`. Each one exists because a
 plausible, well-formatted answer was wrong in a way the user caught.
 
 ---
