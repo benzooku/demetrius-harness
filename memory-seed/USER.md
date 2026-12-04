@@ -1,4 +1,4 @@
-**Committer identity:** commits go out as the git identity configured for the repo. Subagent shells drift to Hermes/Demetrius/bg-dev/task-X-Y defaults - inject the git config into the dispatch, verify with `git log --pretty=format:'%an <%ae>'`. Never rewrite drifted history silently - surface and ask.
+**Committer identity:** commits go out as the git identity configured for the repo. Subagent shells drift to Hermes/Demetrius/bg-dev/task-X-Y defaults - inject the git config into the dispatch, verify with `git log --pretty=format:'%an <%ae>'`. Never rewrite drifted history silently - surface and ask. Every commit message notes that an AI assistant helped with the work, without naming the assistant or the model.
 §
 Long mechanical runs: "plan once, then grind" - load skills, draft the plan, ask only blocking questions, then commit+report concisely until done. "continue"/"now?" are tempo controls, not new questions. Default-first on "idk, you decide".
 §

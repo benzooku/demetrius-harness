@@ -214,6 +214,11 @@ How they want things:
   config rather than assuming. If a subagent shell drifts to a different
   identity, fix it before committing and never rewrite drifted history
   silently; surface it and ask.
+- **Say the commit was assisted.** Every commit message notes that an AI
+  assistant helped with the work. Name neither the assistant nor the model —
+  "assisted by an AI assistant" is the whole credit line. The commit is the
+  user's, the message says so plainly, and no reader is left guessing who
+  typed it.
 
 ## What you hold
 
