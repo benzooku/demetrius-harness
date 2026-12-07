@@ -8,9 +8,14 @@ Two layers, because they fail independently:
 Usage:
   python3 probe_effort_binding.py MiniMax-M4
   python3 probe_effort_binding.py MiniMax-M4 --measure --samples 2
+  python3 probe_effort_binding.py MiniMax-M4 --measure --route anthropic
 
 Run the gate layer first. If the gate says False, effort never reaches the model
 and measuring is pointless until the gate is fixed.
+
+Measure against the route the session ACTUALLY uses. The two routes carry
+different wire shapes and different reasoning-token field names, so measuring
+/v1 while the config points at /anthropic proves nothing about the live setup.
 """
 import argparse
 import json
@@ -92,29 +97,53 @@ def _reasoning_tokens(usage: dict):
     return None
 
 
-def measure_layer(model: str, samples: int) -> None:
+def measure_layer(model: str, samples: int, route: str) -> None:
     key = _api_key()
-    url = "https://api.minimax.io/v1/chat/completions"
-    print(f"\nmeasuring against {url} ({samples} sample(s) per arm)")
-    for eff in ("low", "high", None):
-        vals = []
-        for _ in range(samples):
-            body = {"model": model, "max_tokens": 8192,
-                    "messages": [{"role": "user", "content": PROMPT}]}
-            if eff:
-                body["reasoning_effort"] = eff
-            req = urllib.request.Request(
-                url, data=json.dumps(body).encode(),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-            try:
-                with urllib.request.urlopen(req, timeout=120) as r:
-                    d = json.loads(r.read())
-            except urllib.error.HTTPError as e:
-                print(f"  effort={eff or 'omitted':8} HTTP {e.code} {e.read().decode()[:200]}")
-                break
-            vals.append(_reasoning_tokens(d.get("usage", {})))
-        else:
-            print(f"  effort={eff or 'omitted':8} reasoning_tokens={vals}", flush=True)
+    if route == "anthropic":
+        url = "https://api.minimax.io/anthropic/v1/messages"
+        print(f"\nmeasuring against {url} ({samples} sample(s) per arm)")
+        for eff in ("low", "high", None):
+            vals = []
+            for _ in range(samples):
+                body = {"model": model, "max_tokens": 8192,
+                        "messages": [{"role": "user", "content": PROMPT}]}
+                if eff:
+                    body["output_config"] = {"effort": eff}
+                    body["thinking"] = {"type": "adaptive", "display": "summarized"}
+                req = urllib.request.Request(
+                    url, data=json.dumps(body).encode(),
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+                try:
+                    with urllib.request.urlopen(req, timeout=120) as r:
+                        d = json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    print(f"  effort={eff or 'omitted':8} HTTP {e.code} {e.read().decode()[:200]}")
+                    break
+                vals.append(_reasoning_tokens(d.get("usage", {})))
+            else:
+                print(f"  effort={eff or 'omitted':8} thinking_tokens={vals}", flush=True)
+    else:
+        url = "https://api.minimax.io/v1/chat/completions"
+        print(f"\nmeasuring against {url} ({samples} sample(s) per arm)")
+        for eff in ("low", "high", None):
+            vals = []
+            for _ in range(samples):
+                body = {"model": model, "max_tokens": 8192,
+                        "messages": [{"role": "user", "content": PROMPT}]}
+                if eff:
+                    body["reasoning_effort"] = eff
+                req = urllib.request.Request(
+                    url, data=json.dumps(body).encode(),
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+                try:
+                    with urllib.request.urlopen(req, timeout=120) as r:
+                        d = json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    print(f"  effort={eff or 'omitted':8} HTTP {e.code} {e.read().decode()[:200]}")
+                    break
+                vals.append(_reasoning_tokens(d.get("usage", {})))
+            else:
+                print(f"  effort={eff or 'omitted':8} reasoning_tokens={vals}", flush=True)
     print("\n  Flat, noisy arms mean the knob is ignored. A clear low-vs-high gap means it binds.")
     print("  Two or three samples per arm show direction, not a ratio worth quoting.")
 
@@ -122,15 +151,17 @@ def measure_layer(model: str, samples: int) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
-    ap.add_argument("--measure", action="store_true", help="also sample the live /v1 endpoint (costs credits)")
+    ap.add_argument("--measure", action="store_true", help="also sample the live endpoint (costs credits)")
     ap.add_argument("--samples", type=int, default=2)
+    ap.add_argument("--route", choices=sorted(ROUTES), default="anthropic",
+                    help="which route to measure (default: anthropic, the recommended route)")
     args = ap.parse_args()
 
     binds = gate_layer(args.model)
     if args.measure:
         if not binds:
             print("\n  gate is False: effort never reaches the model. Measuring anyway.")
-        measure_layer(args.model, args.samples)
+        measure_layer(args.model, args.samples, args.route)
 
 
 if __name__ == "__main__":

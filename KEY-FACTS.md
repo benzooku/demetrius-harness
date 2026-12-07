@@ -65,24 +65,36 @@ anything written down there is reachable without being remembered.
   (Sonde 2 not switching). The airbag lamp needs VAG address 15, so
   VAG-COM 3.11.
 
-## Models (measured 2026-12-02, changed 2026-12-03)
+## Models (measured 2026-12-02, changed 2026-12-07)
 
 **Everything runs `MiniMax-M3.1-Flash`** — session and subagents alike.
-Two routes, one model:
+One route for both:
 
 | role | model | base_url | api_mode | effort |
 |---|---|---|---|---|
-| main session | `MiniMax-M3.1-Flash` | `https://api.minimax.io/v1` | `chat_completions` | `xhigh` |
+| main session | `MiniMax-M3.1-Flash` | `https://api.minimax.io/anthropic` | `anthropic_messages` | `medium` |
 | subagents (reviewer) | `MiniMax-M3.1-Flash` | `https://api.minimax.io/anthropic` | `anthropic_messages` | `medium` |
 
-M3.1 is the adaptive family: `output_config.effort` binds
-(low/medium/high/xhigh/max), `thinking.budget_tokens` is ignored, and
-thinking cannot be switched off. On the `/v1` route the effort rides in
-the top-level `reasoning_effort` field, on the anthropic route in
-`output_config.effort`.
+The Anthropic-compatible endpoint is the route for EVERY MiniMax model,
+not just the ones that happen to work on it. It makes the effort knob
+native (`output_config.effort`: low/medium/high/xhigh/max) and it is the
+only route whose thinking shape M3.1 and M4 accept.
 
-The `/v1` route answers in ~2s and puts the reasoning in
-`reasoning_content`; the anthropic route returns `thinking` blocks.
+Three shapes, three different failures — measured live:
+
+| request shape | binds? | how it fails |
+|---|---|---|
+| `output_config.effort: low..max` | **yes** | — |
+| `thinking: {type: enabled, budget_tokens: N}` | **no** | HTTP 200, budget silently ignored |
+| `thinking: {type: disabled}` | **no** | HTTP 400 on M3.1 and M4 |
+
+The legacy `budget_tokens` shape is the dangerous one: it returns HTTP 200
+and the model thinks normally, so a config that reads fine produces a dead
+knob with no error anywhere. Test a knob by measuring thinking tokens across
+effort levels, never by the status code.
+
+The `m4` alias carries NO `base_url` on purpose, so it inherits the session
+route instead of naming its own endpoint.
 
 Review quality, planted-bug task, graded by hand:
 
@@ -102,7 +114,10 @@ Traps, all measured:
   chars of thinking, `stop_reason: max_tokens`, `textlen=0`). An empty
   reply is a broken model on the wrong route, not a verdict — check
   `delegation.base_url` and `delegation.api_mode` before suspecting the
-  prompt.
+  prompt. Re-measured 2026-12-07 on the Anthropic route: still reproduces
+  (M3, adaptive, `max_tokens=8192` -> `textlen=0`, `stop_reason=max_tokens`,
+  8191 thinking tokens, 83s). Short prompts return text fine, so it is a
+  saturation failure, not a total outage.
 
 ## People
 

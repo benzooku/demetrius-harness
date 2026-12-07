@@ -43,7 +43,7 @@ $EDITOR ~/.hermes/profiles/hermes2/.env
 
 | Variable | Needed for |
 |---|---|
-| `MINIMAX_API_KEY` | Everything. Main session on `https://api.minimax.io/v1`, subagents on `https://api.minimax.io/anthropic`. |
+| `MINIMAX_API_KEY` | Everything. Main session and subagents both on `https://api.minimax.io/anthropic`. |
 | `SUDO_PW` | Optional. The NixOS deploy skills pipe it into `sudo -S`. |
 
 Web search and extract need no key: both run on keyless Keenable

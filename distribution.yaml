@@ -10,8 +10,8 @@ author: the harness maintainer
 license: MIT
 env_requires:
 - name: MINIMAX_API_KEY
-  description: MiniMax key. Serves the main session (https://api.minimax.io/v1) and
-    the subagent route (https://api.minimax.io/anthropic).
+  description: MiniMax key. Serves the main session and the subagent route,
+    both on https://api.minimax.io/anthropic.
 - name: SUDO_PW
   description: Sudo password for the NixOS hosts the skills deploy to. Optional; only
     the host-specific skills read it.

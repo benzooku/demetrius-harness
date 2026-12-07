@@ -122,7 +122,6 @@ model_aliases:
   m4:
     model: MiniMax-M4
     provider: minimax
-    base_url: https://api.minimax.io/v1
     key_env: MINIMAX_API_KEY
 model_overrides:
   minimax:
@@ -132,8 +131,10 @@ model_overrides:
       supports_reasoning: true
 ```
 
-`/model m4` and `-m m4` work. The alias pins the OpenAI route on purpose: it is the
-route the main session already uses.
+`/model m4` and `-m m4` work. The alias names no `base_url` on purpose: with no
+endpoint of its own it inherits the session route (the Anthropic one) and stays
+on its declared provider. Naming a `base_url` there re-points it at
+`provider=custom` and bypasses the provider profile's per-model wiring.
 
 `hermes config set model_aliases.m4.model ...` warns that the key is not recognized and
 suggests `model_overrides`. The warning is the key-schema guardrail, not a failure.

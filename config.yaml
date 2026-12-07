@@ -1,8 +1,8 @@
 model:
   default: MiniMax-M3.1-Flash
   provider: minimax
-  base_url: https://api.minimax.io/v1
-  api_mode: chat_completions
+  base_url: https://api.minimax.io/anthropic
+  api_mode: anthropic_messages
 agent:
   execution_guidance:
     - gpt
@@ -113,7 +113,6 @@ model_aliases:
   m4:
     model: MiniMax-M4
     provider: minimax
-    base_url: https://api.minimax.io/v1
     key_env: MINIMAX_API_KEY
 model_overrides:
   minimax:

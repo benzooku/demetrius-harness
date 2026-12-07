@@ -47,6 +47,15 @@ thinking and produced **no answer at all**.
 So on the legacy path every MiniMax call thinks until it hits `max_tokens`.
 `reasoning_effort` is effectively a no-op there.
 
+**The legacy shape's failure mode depends on the task, which is why it goes
+unnoticed.** On a prompt short enough to finish inside the budget it returns
+HTTP 200 with a normal answer and the thinking looks plausible — only the
+budget is dead. On a prompt long enough to saturate the output budget it burns
+everything on thinking and answers nothing. The table above shows the
+saturating case; a short probe shows the silent case. Never conclude "the
+knob works" from a single 200 with an answer — measure thinking tokens across
+effort levels, and use a task that CONVERGES but is not trivial.
+
 ## The native shape
 
 ```json
@@ -59,6 +68,71 @@ So on the legacy path every MiniMax call thinks until it hits `max_tokens`.
 - `effort: "none"` and `thinking.type="disabled"` both **400**:
   `model requires adaptive thinking; ... is not allowed (2013)`.
   Omitting the thinking block entirely is accepted (thinking is not forced on).
+
+## Route every MiniMax model through the Anthropic endpoint
+
+The Anthropic-compatible endpoint is the recommended route for EVERY MiniMax
+model, not just the ones that happen to work on it. It makes the effort knob
+native (`output_config.effort`) and it is the only route whose thinking shape
+M3.1 and M4 accept. The same setting reaches the wire as a different field
+per route (`reasoning_effort` on `/v1`, `output_config.effort` on
+`/anthropic`), so a knob that is dead on one route can be live on the other.
+
+Set it in two places: the main model and the delegation route.
+
+```yaml
+model:
+  default: MiniMax-M3.1-Flash
+  provider: minimax
+  base_url: https://api.minimax.io/anthropic
+  api_mode: anthropic_messages
+
+delegation:
+  provider: minimax
+  model: MiniMax-M3.1-Flash
+  base_url: https://api.minimax.io/anthropic
+  api_mode: anthropic_messages
+```
+
+A `model_aliases` entry needs NO `base_url`: with no endpoint of its own the
+alias inherits the session route and stays on its declared provider. Naming
+a `base_url` there re-points it at `provider=custom` and bypasses the
+provider profile's per-model wiring (see the traps).
+
+```yaml
+model_aliases:
+  m4:
+    model: MiniMax-M4
+    provider: minimax
+    key_env: MINIMAX_API_KEY
+```
+
+Edit with `hermes config set <key> <value>` — the agent's own `write_file` and
+`patch` tools refuse `config.yaml` as a protected file, so a direct write
+attempt fails instead of landing.
+
+Verify against the live API before trusting the config. Three probes separate
+"the knob binds" from "the request was merely accepted":
+
+| request shape | binds? | how it fails |
+|---|---|---|
+| `output_config.effort: low\|medium\|high\|xhigh\|max` | **yes** | — |
+| `thinking: {type: enabled, budget_tokens: N}` | **no** | HTTP 200, budget silently ignored |
+| `thinking: {type: disabled}` | **no** | HTTP 400 on M3.1 and M4 |
+
+The legacy `budget_tokens` shape is the dangerous one: it returns HTTP 200 and
+the model thinks normally, so a config that reads fine produces a dead knob
+with no error anywhere. Always compare thinking tokens across effort levels,
+never request acceptance.
+
+Also verified live on this route: M3, M3.1-Flash and M4 all answer 200 (the
+public docs list only M3.1-Flash and M3, but M4 works), and prior thinking
+blocks replay cleanly for both M3.1 and M4.
+
+**The endpoint switch does NOT remove the need for the local adaptive patch.**
+Upstream `origin/main` has no `_model_name_is_minimax_adaptive`, so unpatched
+Hermes sends the legacy `budget_tokens` shape on `/anthropic` too. Keep the
+re-application procedure below; `hermes update` clobbers the patch.
 
 ## Why Hermes sends the wrong shape
 
@@ -373,6 +447,40 @@ unchanged and still correct.
   `usage.output_tokens_details.thinking_tokens` on `/anthropic`. Reading the
   wrong one yields `None` for every arm, which looks like "the model did not
   think" rather than "you read the wrong key".
+- **A `200` on MiniMax does not mean the parameter was honoured.** The
+  legacy `thinking={type: enabled, budget_tokens: N}` shape returns 200 and
+  the model thinks normally, but the budget is ignored — the knob is dead
+  with no error anywhere. Only the adaptive shape (`output_config.effort`)
+  moves thinking volume. Test a knob by measuring its effect across levels,
+  never by the status code.
+- **Probe the wire shape with the SAME endpoint the request will use.** The
+  legacy shape and the adaptive shape differ per route, and a shape that
+  400s on one route can be silently ignored on the other. Send the exact
+  kwargs `build_anthropic_kwargs` produces, against the exact base_url in
+  the config.
+- **`model_aliases.<name>.base_url` re-points the alias off its declared
+  provider.** The alias switch clears `api_mode` so it re-detects from the
+  URL, so an alias with its own `base_url` resolves as `provider=custom` and
+  bypasses the provider profile's per-model wiring. It still works, but the
+  alias no longer inherits the provider's reasoning and credential handling.
+  Prefer letting an alias inherit the session route (drop its `base_url`)
+  unless it must point somewhere else.
+- **Reach for the live endpoint, not the docs, to decide which models a
+  route supports.** The public Anthropic-compat docs list a narrower model
+  set than the endpoint actually answers for. Probe each model id with a
+  minimal request before deciding a route does not serve it.
+- **`hermes config set` is the only way to write `config.yaml`.** The agent's
+  `write_file` and `patch` tools refuse it as a protected file. Note that
+  `config set` warns "not a recognized config key" for keys the schema
+  validator does not know but the runtime still reads (an alias's
+  `base_url`); the value IS saved and honoured, so verify by reading the
+  file back rather than by trusting the warning.
+- **The agent's own file-writing tools refuse `config.yaml`, but `hermes
+  config set` does not care which profile is active.** `config set`
+  resolves its target from `$HERMES_HOME`, not the working directory, so a
+  shell with `HERMES_HOME` already exported writes to that profile and
+  reports success. Confirm the target with `hermes config path` before
+  writing.
 
 ## Extending the gate to a new model
 
@@ -399,10 +507,15 @@ real `build_anthropic_kwargs` path rather than a hand-rolled mock.
 
 `scripts/probe_effort_binding.py <model-id>` reports what Hermes would send for
 that model on both routes, and with `--measure` samples reasoning tokens across
-effort levels against the live `/v1` endpoint. Run the free layer before spending
+effort levels against the live endpoint. Run the free layer before spending
 credits on the measurement. Run it from a file via `terminal` when sampling
 several arms: a multi-arm live probe outruns the `execute_code` time limit and
 takes the kernel down with it.
+
+`--route` selects the endpoint to measure (`anthropic` default, `v1` for the
+other). **Measure the route the session actually uses** — the two routes carry
+different wire shapes and different reasoning-token field names, so a `/v1`
+measurement says nothing about a session pointed at `/anthropic`.
 
 ```python
 import sys; sys.path.insert(0, "~/.hermes/hermes-agent")
