@@ -49,3 +49,45 @@ process ancestry.
 Write the unit files from inside, then run the stop / disable / start from a
 shell outside the gateway. Hand the user the exact commands rather than
 reporting the cutover as blocked.
+
+## Cutover order
+
+Enable the user units but do NOT start them while the system units still run:
+both bind the same gateway socket and the same dashboard port, so a second copy
+either fails or steals the port. The switch is: stop and disable the system
+units first (that step needs root), then start the user ones.
+
+Generate the gateway user unit with Hermes' own generator rather than hand-writing
+it, and generate it for the profile that is actually running: a profile-scoped
+`HERMES_HOME` yields a differently named unit (`hermes-gateway-<profile>`) that
+would not replace the one serving traffic. The dashboard has no generator, so
+copy its system unit, drop the `User=`/`Group=` lines (rejected in user scope)
+and any host-level sandboxing that means nothing there, and switch `WantedBy` to
+`default.target`.
+
+## Verifying a cutover
+
+Do not report success from the exit code of the script. Check:
+
+- both system units report `disabled` and `inactive`
+- both user units report `enabled` and `active`, and the gateway unit's
+  `MainPID` equals the pid in `gateway.pid`
+- a session's own cgroup now sits under the user manager, not the old unit
+- the dashboard answers on its port
+- the stale "paused gateway, no privilege" warning no longer prints on a plain
+  `hermes config get`
+
+## Updating from inside a gateway
+
+`hermes update` pauses and restarts the gateway fleet, which from inside the
+gateway means killing the session running it. Use `hermes update
+--no-gateway-restart`: it updates code and dependencies and defers the restart.
+The gateway then keeps serving pre-update modules until someone restarts it from
+a shell outside the gateway, so say that explicitly rather than implying the
+update is fully applied.
+
+`hermes plugins update` refuses to act without a terminal; `--yes` applies the
+catalog re-pins. Two categories still refuse and want a human: an update that
+adds a new hook, and one that declares new Python dependencies. Leave those and
+name them, because approving a new hook or a dependency install is a judgement
+call, not a mechanical step.

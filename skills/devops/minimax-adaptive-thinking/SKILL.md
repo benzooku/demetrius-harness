@@ -136,21 +136,40 @@ re-application procedure below; `hermes update` clobbers the patch.
 
 ## Why Hermes sends the wrong shape
 
-`agent/anthropic_adapter.py::_supports_adaptive_thinking()` returned True only for
-Claude and Kimi, so MiniMax fell through to the legacy branch. The upstream
-comment claimed MiniMax's endpoint is "manual mode only, not adaptive" — that was
-true for M2.x but is **wrong for M3/M3.1**, which implement the adaptive contract.
+`agent/anthropic_adapter.py::_supports_adaptive_thinking()` returns True only for
+Claude and Kimi, so MiniMax falls through to the legacy branch. The upstream
+comment claims MiniMax's endpoint is "manual mode only, not adaptive" — true for
+M2.x, wrong for M3/M3.1/M4 and the MiniMax-hosted `DeepSeek-Flash`, which
+implement the adaptive contract.
 
-**Fixed upstream in PR #127088** (applied locally 2026-11-21, see the status
-section below): `_supports_adaptive_thinking()` now also returns True for the
-M3.1 line, and `_thinking_kwargs()` sends `output_config.effort` for it.
-`origin/main` still has no fix as of 2026-11-21.
+**The gate is local-only and upstream never carried it.** A release checkout has
+no `_model_name_is_minimax_adaptive`, so every `hermes update` drops it and the
+knob goes dead with no error. Do not wait for an upstream fix and do not describe
+the patch as merged.
 
-Also note `request_overrides.extra_body` is NOT forwarded by the Anthropic
-transport, and the `pre_api_request` hook receives a *sanitized copy* of the
-payload (observers only) — neither can inject `output_config`.
+**Test the stock tree before re-authoring a gate an update removed.** An update
+that deletes a local gate is not proof that upstream found another way, and the
+route that looks like an escape hatch usually is not. Run the stock checkout on
+every route the profile uses and measure what HERMES sends, because a hand-built
+API request only proves the API works:
 
-## STATUS 2026-11-21: FIXED UPSTREAM — plugin removed, core patch applied
+- `/anthropic`: stock sends `thinking: {type: enabled, budget_tokens: N}` with N
+  taken from the effort level, and the budget is ignored.
+- `/v1` chat_completions: stock sends no effort at all. The top-level
+  `reasoning_effort` is emitted only for Kimi/TokenHub hosts, and the MiniMax
+  provider plugin adds `reasoning_split` plus a `thinking` on/off toggle, which
+  carries no depth.
+- Config cannot inject the field either: `request_overrides` does not exist on
+  the anthropic path, and on `/v1` it would be a static value that `/reasoning`
+  cannot move.
+
+Build the kwargs from the checkout under test and compare reasoning tokens across
+two effort levels; only then decide the patch is still needed.
+
+Also note the `pre_api_request` hook receives a *sanitized copy* of the payload
+(observers only) and cannot inject `output_config`.
+
+## The gate lives in the checkout, not in a plugin
 
 **History:** on 2026-10-28 the user removed `minimax-adaptive-effort` from
 `plugins.enabled` in the default profile, deliberately. On **2026-10-29** he
@@ -160,12 +179,11 @@ but it only covered the main request path — the aux path
 (`auxiliary_client.py` calls `build_anthropic_kwargs` directly) kept the
 legacy shape.
 
-On **2026-11-21** the user asked for the upstream PR instead. PR
-**NousResearch/hermes-agent#127088** ("fix(minimax): send output_config.effort
-to MiniMax-M3.1 (adaptive thinking contract)", by sdalonzo) was cherry-picked
-onto branch `local/minimax-m31-adaptive-effort` in the `hermes-agent` checkout,
-and the user plugin was **deleted** from both profiles (`~/.hermes/plugins/`
-and `~/.hermes/profiles/lena/plugins/`, plus both `plugins.enabled` lists).
+The plugin was replaced by a core patch: an upstream PR was cherry-picked onto
+branch `local/minimax-m31-adaptive-effort` in the `hermes-agent` checkout, and the
+user plugin was **deleted** from both profiles (`~/.hermes/plugins/` and
+`~/.hermes/profiles/lena/plugins/`, plus both `plugins.enabled` lists). That PR
+never landed upstream, so the gate is local-only and every update drops it.
 
 The core patch also covers the aux path, which the plugin never did.
 
@@ -216,8 +234,11 @@ cd ~/.hermes/hermes-agent
 HERMES_HOME=<profile> venv/bin/python -c "
 from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f
 print([(m, f(m)) for m in ('MiniMax-M3.1-Flash','MiniMax-M3','MiniMax-M4')])"
-# -> M4 must print True
+# -> every model the profile actually runs must print True; M3 must stay False
 ```
+
+An `ImportError` on that probe means the gate function is gone from the tree
+entirely, which is a different repair from a lost prefix entry (see below).
 
 Verified after re-application (fresh kernel; the patch edits files on disk so
 an already-imported module is stale):
@@ -239,10 +260,11 @@ tests/agent/test_minimax_provider.py` -> 26 passed, 2 failed. The 2 failures
 and reproduce identically on the unpatched tree — they trip the repo's
 home-io guard against the real `~/.hermes`, not the patch.
 
-**Commit hook:** the pre-commit `lint python` step needs ruff EXACTLY
-`0.15.22` (pyproject dev-group pin) and refuses the 0.17.3 that was on PATH.
-`uv tool install ruff==0.15.22` fixes it; `uv`/`uvx` live in
-`~/.hermes/bin` (uv 0.12.0 there, while pm pins 0.13.5).
+**Commit hook:** a pre-commit failure that says "git hook needs the Hermes dev
+environment" is not a lint failure and not a version pin to chase. Run
+`source ./activate` at the checkout root, then retry the commit; the hook then
+installs and runs its own pinned toolchain. A commit refused this way leaves the
+working tree staged and unmodified, so nothing is lost.
 
 **NEW, independent gap (still open, NOT fixed by the patch): on the OpenAI
 `/v1` chat_completions route, the pre-patch provider profile only wired
@@ -381,6 +403,27 @@ git apply --3way /tmp/minimax.patch
 markers only in the ones that did. Typical: one conflict in
 `agent/anthropic_adapter.py`, where upstream added an import and the patch
 added a different one — keep BOTH.
+
+**When the gate function is GONE upstream, neither a cherry-pick nor the delta
+applies: re-author it in the current shape.** An update can delete
+`_model_name_is_minimax_adaptive` outright (an `ImportError` on the probe is the
+signal), which leaves a cherry-pick with nothing to apply against and a delta
+whose context no longer exists. Read where the adapter decides the shape NOW and
+wire three things:
+
+- the prefix tuple plus `_model_name_is_minimax_adaptive` in
+  `agent/anthropic_endpoints.py`
+- `_supports_adaptive_thinking()` in `agent/anthropic_adapter.py`, which is what
+  turns the adaptive branch on
+- an explicit-off clamp inside `_thinking_kwargs()`, because upstream's
+  `_accepts_thinking_disable()` is Claude-scoped: without it an off request sends
+  no thinking block at all, and a mandatory-thinking model runs at its server
+  default (max) while the user asked for the floor
+
+Add a test class beside the existing MiniMax tests covering requested effort,
+explicit off, unset, and lookalike ids, then re-probe every model the profile
+runs. A partial re-author that wires the gate but forgets the off clamp passes
+every "effort reaches the wire" test and still bills max on an off request.
 
 **Resolve a shared dispatch branch by ORDER, not by picking a side.** When
 upstream adds a model to the same branch the patch routes elsewhere, keep both

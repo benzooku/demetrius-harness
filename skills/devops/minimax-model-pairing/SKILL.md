@@ -85,10 +85,10 @@ delegation:
   backends:
     model_map:
       default: executor
-      options:   # order is the ladder, cheapest first
-        - {name: middleware, model: MiniMax-M3.1-Flash, reasoning_effort: medium, ...}
-        - {name: executor,   model: DeepSeek-Flash,     reasoning_effort: high,   ...}
-        - {name: advisor,    model: MiniMax-M4,         reasoning_effort: high,   ...}
+      options:   # order is the ladder, cheapest first; no base_url, see the trap below
+        - {name: middleware, provider: minimax, model: MiniMax-M3.1-Flash, reasoning_effort: medium}
+        - {name: executor,   provider: minimax, model: DeepSeek-Flash,     reasoning_effort: high}
+        - {name: advisor,    provider: minimax, model: MiniMax-M4,         reasoning_effort: high}
 model_aliases:
   m4:       {model: MiniMax-M4,     provider: minimax, key_env: MINIMAX_API_KEY}
   deepseek: {model: DeepSeek-Flash, provider: minimax, key_env: MINIMAX_API_KEY}
@@ -98,7 +98,11 @@ In `model_map` mode `delegation.model` and `delegation.provider` are INACTIVE. A
 that names no `option` runs the mode's default, which is `executor`. Flipping
 `delegation.model` to pin a reviewer does nothing any more; pass `option: advisor`.
 
-Route changes apply to NEW sessions: the `option` enum is built when a session starts.
+- **Never name a `base_url` in an alias or a model route.** It resolves the route to
+  `provider=custom`, which skips the MiniMax provider plugin entirely. The routes above
+  carry only provider, model and effort and inherit the session's endpoint; a real
+  dispatch on them logs `provider=minimax base_url=https://api.minimax.io/anthropic`.
+- **Route changes apply to NEW sessions**: the `option` enum is built when a session starts.
 
 ## Traps
 
@@ -109,7 +113,9 @@ Route changes apply to NEW sessions: the `option` enum is built when a session s
   ignores: measured flat at 725/702/758 thinking tokens across budgets of
   200/2000/16000. With the adaptive shape the knob binds: low 390/456 vs max 788/845 on
   the same three-box puzzle. Probe, do not grep:
-  `_model_name_is_minimax_adaptive("DeepSeek-Flash")` must be True.
+  `_model_name_is_minimax_adaptive("DeepSeek-Flash")` must be True. An `ImportError`
+  there means the whole gate is gone from the tree, not just this prefix; the
+  `minimax-adaptive-thinking` skill carries the re-author procedure for that case.
 - **M3.1 Flash at `effort: low` returns empty text on this host.** The middleware floor
   is `medium`. Do not port a guide's `low` rows literally.
 - **M4 effort is wired but barely moves its cost** (medians 4630 vs 4366 reasoning
@@ -147,6 +153,19 @@ A real dispatch reports the route it ran on, which is the only proof that counts
 {"backend": "model_map", "label": "middleware", "provider": "minimax",
  "model": "MiniMax-M3.1-Flash", "reasoning_effort": "medium", "service_tier": "normal"}
 ```
+
+**You cannot prove a route from the session that just configured it.** The `option`
+enum is pinned when a session is built, so a session that started before the config
+change has no `option` parameter at all and its dispatch would quietly take the old
+path. Prove it from a fresh subprocess, which builds the schema from the new config:
+
+```bash
+HERMES_HOME=<profile> hermes chat -q "Call delegate_task once with one task: goal
+'Reply with exactly ROUTE_OK', option 'middleware'. Then report the child's route
+field verbatim."
+```
+
+Keep that probe's task trivial: it exists to read the route back, not to do work.
 
 Switching a profile's default model is a three-step check: the context window resolves
 under the TARGET profile's `HERMES_HOME`, the wire shape carries `output_config.effort`,
