@@ -18,6 +18,31 @@ session.
 - The user mentions Phoenix, LiveView, Ecto, OTP, Plug, Bandit, Oban,
   Broadway, Nerves, or any BEAM-language project (Elixir / Erlang).
 - You need to set up Elixir tooling (asdf, elixir-ls, hex, rebar3).
+- **You're writing or running a standalone `.exs` script** (no Mix project),
+  reading a file or stdin, or someone asks how to "compile it to an exe" — read
+  `references/standalone-scripts-and-escript.md` for the run commands, the
+  `Enum.frequencies` / `map_reduce` / `product` recipes, the map-ordering trap,
+  and what an escript actually is (one file, still needs Erlang's `escript` on
+  PATH — not a portable binary).
+- **You're benchmarking Elixir code, or turning a pile of one-file puzzle
+  scripts into a Mix project** — same reference. It carries the
+  `:timer.tc` vs Benchee rule (one timing is noise; read the deviation, not the
+  average), the per-day layout that makes `mix run` / `mix test --only` work
+  per day, the stdin/stdout harness shape (redirect to run, `capture_io/2` to
+  test, `StringIO` group leader to bench), and the rule that matters most
+  there: **wrap the user's code in one function and change nothing else** —
+  no `solve/1`, no `parse!/1`, no helper extraction. They asked for a project
+  around their code, not a rewrite of it. It also carries the benchmark-scope
+  discipline: when asked whether a number measures only their code, time each
+  component separately instead of asserting what is inside the timed region.
+  And the boot-layer breakdown for "does it compile or parse at runtime":
+  `lib/` modules are compiled ahead of time, so a per-run cost is Mix boot,
+  not parsing, and measuring the layers is what proves it.
+  Two rules from that reference that get violated otherwise: a faster variant
+  goes in a NEW `dayNN_ai.ex` beside theirs, never into their file, and a
+  solution reading `/dev/stdin` cannot be fed by `capture_io/2` — it needs a
+  real process and a real redirect, because `System.cmd/3` has no `:input`
+  option.
 - A `.tool-versions` file is in the repo and you need to act on it.
 - The task involves `mix` commands, `iex`, `mix precommit`, `mix ecto.*`,
   or Ecto query DSL.
@@ -443,6 +468,11 @@ For tailwind / esbuild rebuilds to take effect, assets must be built once:
   "Pass-by-wrong-reason shape" so future readers of gotcha § 3
   (`Version.parse("2.0")` returns `:error`) can find the
   verify-by-revert connection.
+- `references/standalone-scripts-and-escript.md` — standalone `.exs` scripts,
+  file/stdin input, `Enum` recipes (`frequencies`, `map_reduce`, `product`,
+  deterministic top-N), escript vs `mix release` vs a real binary, benchmarking
+  with `:timer.tc` and Benchee, the per-day Mix project layout, and how puzzle
+  sites grade submissions.
 - `scripts/install-elixir-ls.sh` — repeatable install recipe
 - `scripts/lsp-smoke-test.py` — JSON-RPC smoke test for the Elixir-LS
 - `scripts/use-chain-introspection.exs` — `mix run --no-start` script

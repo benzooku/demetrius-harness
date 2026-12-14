@@ -220,6 +220,44 @@ Note: on Windows winget installs, gh lands at `/c/Program Files/GitHub CLI` — 
 > keyring, so they work immediately. Proven on a headless x86_64 VPS
 > (gh 2.97.0, Aug 2026) after `--with-token` hung twice.
 
+### Web Device Flow via `gh auth login --web` (needs a PTY)
+
+`gh` ships its own device flow and prints the one-time code for the user to
+enter at https://github.com/login/device. It needs a PTY: run it with the
+terminal's `pty=True`, otherwise it blocks on the "Press Enter to open the
+browser" prompt with no output and never reaches the code.
+
+```bash
+gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key
+```
+
+The prompt reads `First copy your one-time code: XXXX-XXXX`. Hand the code to
+the user and let them complete the approval in their own browser.
+`--skip-ssh-key` leaves an existing SSH key alone, which matters when
+git-over-SSH already works and must keep working.
+
+**On a headless box the login needs a nudge before it completes.** The user
+approving the code is not enough: gh is still blocked on the "Press Enter to
+open the browser" prompt, so it never enters the polling loop that fetches the
+token. Submit a newline to the login process AFTER the user confirms approval
+(`process(action='submit')`, not `write` — a bare `\n` is not a line
+terminator), and only then does it pick up the token and exit 0.
+
+The `xdg-open` noise between the two steps is expected on a headless box and
+does not abort anything: a pile of `www-browser: not found` lines, then
+`! Failed opening a web browser ... exit status 3`, then a note to enter the
+URL manually. All of that is the browser-launch attempt failing, not the login.
+Do not restart the flow because of it.
+
+Agent sequence: start with `pty=True`, read the code off the process output,
+give it to the user, wait for them to say they approved, submit the newline,
+then wait for the process to exit and confirm with `gh auth status` (it reports
+the account, the token scopes and the git protocol).
+
+This path needs a human at the browser and a PTY. The manual device flow above
+needs neither a PTY nor gh's login machinery, and is the better choice when no
+human can reach a browser at all.
+
 ### Token-Based Login (Headless / SSH Servers)
 
 ```bash

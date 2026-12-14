@@ -133,6 +133,15 @@ rejects `width`/`height` with a 400 (use `aspect_ratio`).
 - Explicit at 2K with resolution control: `krea-2-turbo` (costs 4-6x more).
 - Quick iteration: `z-image-turbo` (8 steps, $0.01, 7500 chars).
 
+### Drawn and illustrative styles
+
+`chroma` (the CLI default) leans photoreal or 3D-render even when the prompt says "illustration". When the user wants a drawn look, pick the model by the look and put the style words first in the prompt. Style recipes and the model that delivers each: `references/styles.md`.
+
+Two rules that apply to every style request:
+
+- A request for a different look ("more drawn", "less realistic") is answered by running one variant per candidate model in a single batch, not by re-rolling one model, because these models differ far more than seeds do.
+- Look at every output with vision before presenting it. Faces and paws break often enough that one of two variants is usually unusable; name the one to discard and why.
+
 ## Gotchas
 
 - `safe_mode: false` is what disables the blur. It is the CLI default. It does NOT
@@ -150,6 +159,8 @@ rejects `width`/`height` with a 400 (use `aspect_ratio`).
   and defaults `moderation` to `auto` (= safe mode ON), which blurs explicit output.
   The script exists to avoid exactly that.
 - A blocked image is not charged. A successful one costs $0.01 (image models).
+- A filter block is not a verdict on the subject. Innocuous prompts get blocked on wording alone, most often attitude words ("cocky smirk"), clothing words ("leather jacket") or genre words ("anime", "cel shaded", "lineart"). The block prints `BLOCKED by Venice content filter (not charged)` with no output path. Reword the prompt and rerun instead of switching model or dropping the subject.
+- Named characters from books, films and TV are not reproduced by these models. Generate the generic lookalike the prompt describes and say plainly that it is not the actual character, rather than letting the file pass as the real thing. Same line as real-person likeness: fictional characters are fine, identifiable people are not.
 
 ## Legal line (DE/EU)
 

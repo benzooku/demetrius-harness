@@ -2,7 +2,7 @@
 name: hyprland-multimedia-config
 description: Wire Hyprland multimedia keys, window rules, and deprecation fixes on NixOS.
 version: 0.1.0
-author: the user (your-handle), Hermes Agent
+author: the user, Hermes Agent
 license: MIT
 platforms: [linux]
 metadata:
@@ -205,9 +205,9 @@ keybinds, animations) rather than just removing a warning.
   quote values - a value containing `=` is fine, but check the rendered
   `.conf` and parse it with `hypridle -c <file> -v` to confirm hyprlang accepts it.
 
-- **The box sleeps when idle and cannot be woken remotely.** The t480s
+- **The box sleeps when idle and cannot be woken remotely.** The <host>
   suspends on its own. There is no wake-on-LAN configured and the FRITZ!Box
-  API will not hand over the MAC for a magic packet, so a suspended t480s is
+  API will not hand over the MAC for a magic packet, so a suspended <host> is
   unreachable until someone touches it. Do the analysis and the edits while
   it is awake; budget a long ping/SSH retry loop for the end. Tailscale
   `ping` does NOT wake it.
@@ -231,7 +231,7 @@ keybinds, animations) rather than just removing a warning.
   any state the restored config does not produce.
 
 - **The flake output is `nixosConfigurations.main`, not the hostname.**
-  `nixos-rebuild switch --flake ~/nixos` resolves `nixosConfigurations.t480s`
+  `nixos-rebuild switch --flake ~/nixos` resolves `nixosConfigurations.<host>`
   and fails; `--flake ~/nixos#main` is correct. Plain `~/nixos#nixosConfigurations.main`
   also fails - nixos-rebuild wraps the attr for you.
 

@@ -2,12 +2,6 @@
 
 ## The host
 
-**t480s** — NixOS, 192.168.178.94 (LAN) / 100.98.67.52 (tailnet). SSH user
-`ben`. Deploy with `sudo nixos-rebuild switch --flake ~/nixos#main`
-(the sudo password is in `~/.hermes/.env`, not here).
-AGS config lives in `~/nixos/home/ags`. The laptop sleeps when idle, so it
-goes unreachable. `~/nixos` is a git repo on `master`.
-
 **ao-server** — Fujitsu ESPRIMO P556/PH556, board D3410-B2, i5-7400, 250 W
 PSU, 4x SATA. A server, not a workstation.
 
@@ -41,7 +35,7 @@ anything written down there is reachable without being remembered.
 - **ILIAS and any graded system are read-only.** No submitting answers, no
   starting/finishing/deleting a test run, no state-changing POST. GET is fine.
   Anything where a write leaves a record a human will see is off limits.
-- **Commits go out as the user** `<you@example.com>`. Subagent shells
+- **Commits go out as the user the user** `<you@example.com>`. Subagent shells
   drift to `Hermes`/`Demetrius`/`bg-dev`/`task-X-Y` defaults — inject the git
   config into the dispatch and check `git log --pretty=format:'%an <%ae>'`.
   Never rewrite drifted history silently; surface it and ask.
@@ -51,29 +45,21 @@ anything written down there is reachable without being remembered.
 
 ## Environment quirks worth remembering
 
-- **KIT eduroam on t480s** (NixOS/iwd): the Mozilla CA bundle produces
-  `bad_certificate`. Use the ISRG roots only (Root YE + X1 + X2).
-  NetworkManager + iwd needs `/var/lib/iwd/<ssid>.8021x` provisioned before
-  `iwd.service` starts.
-- **MiniMax M3.x ignores `thinking.budget_tokens`.** Only
-  `output_config.effort` binds. The patch lives on branch
-  `local/minimax-m31-adaptive-effort` and must be re-cherry-picked after
-  `hermes update`.
-- **Navidrome 0.64.2**: Last.fm needs server-side `LastFM.ApiKey` +
-  `LastFM.Secret`. ListenBrainz is keyless.
-- **The Polo 6N2 1.4 MPI 60PS** is K-line only. P0170 + P0139 is one fault
-  (Sonde 2 not switching). The airbag lamp needs VAG address 15, so
-  VAG-COM 3.11.
+## Models (changed 2026-12-14)
 
-## Models (measured 2026-12-02, changed 2026-12-07)
+Three models, three jobs, one route (`https://api.minimax.io/anthropic`,
+`anthropic_messages`) for all of them:
 
-**Everything runs `MiniMax-M3.1-Flash`** — session and subagents alike.
-One route for both:
+| role | model | route | effort |
+|---|---|---|---|
+| advisor | `MiniMax-M4` | `option: advisor` | high |
+| executor (session + default child) | `DeepSeek-Flash` | `option: executor` | high |
+| middleware | `MiniMax-M3.1-Flash` | `option: middleware` | medium |
 
-| role | model | base_url | api_mode | effort |
-|---|---|---|---|---|
-| main session | `MiniMax-M3.1-Flash` | `https://api.minimax.io/anthropic` | `anthropic_messages` | `medium` |
-| subagents (reviewer) | `MiniMax-M3.1-Flash` | `https://api.minimax.io/anthropic` | `anthropic_messages` | `medium` |
+Delegation is in `model_map` mode, so `delegation.model` is INACTIVE and a
+reviewer must pass `option: advisor`. `delegation.max_spawn_depth` is 2, so a
+stuck child can consult the advisor itself. DeepSeek-Flash is not in the picker
+catalog; the `deepseek` alias is the way to it, as `m4` is for M4.
 
 The Anthropic-compatible endpoint is the route for EVERY MiniMax model,
 not just the ones that happen to work on it. It makes the effort knob
@@ -119,8 +105,3 @@ Traps, all measured:
   8191 thinking tokens, 83s). Short prompts return text fine, so it is a
   saturation failure, not a total outage.
 
-## People
-
-Friends on Instagram: paullun7, miki.gibu, franzmarotte, malcom_stoemmer,
-ben.maurer_, phabe, chris2k08. No duplicate Reels, and do not DM malcom or
-lueekas. Instagram state lives in `~/.hermes/ig-reels`.

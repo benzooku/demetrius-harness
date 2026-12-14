@@ -54,7 +54,7 @@ return. Born from Task 3.1 (deleg_9234f7e4) + Task 3.1 follow-up (deleg_e4e18c40
    but check `git branch --list 'phase/<X.Y-1>-*'`), cut from that branch
    instead.
 4. Lock author identity in the subagent prompt:
-   `git config user.name "the user" && git config user.email "you@example.com"`
+   `git config user.name "the user the user" && git config user.email "you@example.com"`
    verify with `git log --pretty=format:'%an <%ae>'`.
 
 ## Subagent prompt (orientation, NOT scope)
@@ -86,7 +86,7 @@ The verification ladder:
    uncommitted work; if it did, pick it up and commit yourself).
 2. `mix precommit` (foreground, generous timeout) — must be GREEN.
 3. `git log --oneline phase/<X.Y>-<slug> ^phase/<X.Y-1>-<slug>` — count commits,
-   confirm 4-6 atomic commits by the user.
+   confirm 4-6 atomic commits by the user the user.
 4. Verify-by-revert on the contract test's anchors:
    - Revert the fix → targeted test → MUST go RED.
    - Restore → targeted test → MUST be GREEN.

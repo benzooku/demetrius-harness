@@ -15,6 +15,12 @@
 2. `hermes auth` — re-authenticate OAuth providers (or `hermes auth add <provider>`)
 3. Check `.env` has the right API key
 4. **Copilot 403**: `gh auth login` tokens do NOT work for Copilot API. You must use the Copilot-specific OAuth device code flow via `hermes model` → GitHub Copilot.
+5. **A model is missing from the `/model` picker** but the vendor offers it:
+   this is a curated-catalog gap, not a config gap. See
+   `references/providers-and-models.md` → "A model the API offers but the
+   picker does not list" for the three failure shapes and the two traps
+   (aliases create no picker rows; the catalog is keyed by provider slug, not
+   by base_url).
 
 ### Changes not taking effect
 - **Tools/skills:** `/reset` starts a new session with updated toolset

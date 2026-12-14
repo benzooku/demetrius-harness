@@ -41,6 +41,35 @@ REPO=$(echo "$OWNER_REPO" | cut -d/ -f2)
 
 ---
 
+## 0. Preflight before the FIRST push to a remote
+
+A push is outward-facing and a remote's history keeps every commit, so an
+unintended public repo cannot be fixed by deleting files later. Check the
+destination's visibility before pushing anything, not after:
+
+```bash
+curl -s https://api.github.com/repos/$OWNER/$REPO \
+  | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('visibility'), d.get('private'))"
+gh repo view $OWNER/$REPO --json visibility,isEmpty    # when gh is authenticated
+```
+
+- **An empty repo says nothing about its visibility.** A repo the user just created
+  through the web UI defaults to public unless they changed it, and `git ls-remote`
+  returning nothing reads as "fresh repo, safe to push".
+- **Say what you found before pushing**, and if it is public while the content is
+  personal, stop and let the user decide. Making it private, rewriting history and
+  recreating the repo are three different remedies with different costs; none is
+  yours to pick.
+- **Scan what you are about to publish.** Grep the tracked tree for names, email
+  handles, home paths, phone numbers, postal codes and birthdates, and for
+  credential shapes. Test fixtures and doc placeholders (`sk-xxx...`, `ghp_xx...`)
+  are expected hits; a real value is not.
+- `gh` being unauthenticated does not block a push over SSH, so a working
+  `git push` is not evidence that you can inspect the repo's settings. Use the
+  unauthenticated API call above when `gh auth status` fails.
+
+---
+
 ## 1. Cloning Repositories
 
 Cloning is pure `git` — works identically either way:

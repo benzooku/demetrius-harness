@@ -89,7 +89,7 @@ Homepage >= 1.13 supports a v2 widget mode. In `~/docker/tools/homepage/config/s
     - Jellyfin:
         widget:
           type: jellyfin
-          url: http://192.168.178.78:8096
+          url: http://192.0.2.78:8096
           key: <jellyfin api key>
           version: 2        # targets modern /Sessions + /Items/Counts
           enableBlocks: true

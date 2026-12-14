@@ -3,7 +3,7 @@ name: self-hosted-media-stack
 description: "Build a self-hosted music stack: server, client, mixes."
 version: 0.1.0
 platforms: [linux, macos, windows]
-author: the user, Hermes Agent
+author: the user the user, Hermes Agent
 license: MIT
 metadata:
   hermes:

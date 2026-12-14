@@ -14,10 +14,11 @@ metadata:
 
 # PDF Skill
 
-Create PDFs from structured specs, build and fill AcroForm forms (with layout linting and visual overlays), extract text/tables/metadata, merge/split/rotate/watermark/stamp pages, export page images, manage metadata and attachments, and encrypt/decrypt — using pypdf, reportlab, and pdfplumber. Two absorbed capabilities live in references/ (read the matching file before those tasks):
+Create PDFs from structured specs, build and fill AcroForm forms (with layout linting and visual overlays), extract text/tables/metadata, merge/split/rotate/watermark/stamp pages, export page images, manage metadata and attachments, and encrypt/decrypt — using pypdf, reportlab, and pdfplumber. Three absorbed capabilities live in references/ (read the matching file before those tasks):
 
 - **Scanned/image-only PDFs and OCR** (pymupdf fast path, marker-pdf quality path, scripts/extract_pymupdf.py + scripts/extract_marker.py): `references/ocr-extraction.md`
 - **Editing text inside an existing PDF via natural-language prompts** (nano-pdf CLI): `references/nano-pdf-editing.md`
+- **Building a PDF from page photos/scans** (page order, background trim, deskew, adding names/labels to a page): `references/page-assembly.md`
 
 ## When to Use
 
@@ -25,6 +26,7 @@ Create PDFs from structured specs, build and fill AcroForm forms (with layout li
 - Build a fillable AcroForm (text/checkbox/radio/dropdown) from a JSON spec, linting the layout first.
 - Pull text, tables (JSON/CSV), metadata, or form-field values out of a PDF.
 - Merge, split, rotate, extract page subsets, watermark, stamp text/images at coordinates, bookmark, or compress PDFs.
+- Assemble a PDF from page photos or scans (trim, deskew, fit to A4) and add names or labels to a page.
 - Export pages as PNGs for visual review or for OCR hand-off; set/clear document metadata; add/extract file attachments.
 - Fill or flatten AcroForm forms; encrypt or decrypt with passwords.
 - NOT for scanned/image-only PDFs (use `references/ocr-extraction.md`) and NOT for pixel-perfect HTML-to-PDF rendering (use a headless browser).
@@ -98,6 +100,7 @@ python scripts/pdf_stamp.py doc.pdf -o out.pdf --text "DRAFT" --x 150 --y 400 \
     --font-size 60 --rotation 45 --opacity 0.3 --color "#cc0000" [--pages 1-3]
 python scripts/pdf_stamp.py doc.pdf -o out.pdf --image sig.png --x 400 --y 60 --width 120
 python scripts/pdf_page_image.py doc.pdf --pages 1-3 --dpi 150 --out-dir imgs/
+python scripts/pdf_assemble_pages.py page1.jpg page2.jpg -o out.pdf [--base existing.pdf] [--contact-sheet sheet.png]
 python scripts/pdf_meta.py doc.pdf --set-meta --title "T" --author "A" -o out.pdf
 python scripts/pdf_meta.py doc.pdf --attach data.csv -o out.pdf
 python scripts/pdf_meta.py doc.pdf --list-attachments | --extract-attachments dir/
@@ -120,6 +123,7 @@ python scripts/pdf_meta.py doc.pdf --list-attachments | --extract-attachments di
 | Watermark / stamp PDF page | pypdf | `pdf_watermark.py f.pdf --stamp w.pdf` |
 | Stamp text/image at coordinates | reportlab + pypdf | `pdf_stamp.py f.pdf --text "Sign here" --x 400 --y 60` |
 | Pages → PNG (review / OCR hand-off) | pypdfium2 or pdftoppm | `pdf_page_image.py f.pdf --pages 1-3 --out-dir imgs/` |
+| Page photos → ordered PDF | PIL + numpy + reportlab + pypdf | `pdf_assemble_pages.py a.jpg b.jpg --base base.pdf -o out.pdf` |
 | Set/clear metadata, attachments | pypdf | `pdf_meta.py --set-meta / --attach / --extract-attachments` |
 | Compress content streams | pypdf | `pdf_split.py f.pdf --pages 1-N --compress` |
 

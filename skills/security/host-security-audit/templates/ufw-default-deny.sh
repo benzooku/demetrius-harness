@@ -15,7 +15,7 @@ set -euo pipefail
 # ---- configuration --------------------------------------------------------
 
 # Your LAN subnet. Adjust if your router is on a different range.
-LAN_SUBNET="${LAN_SUBNET:-192.168.178.0/24}"
+LAN_SUBNET="${LAN_SUBNET:-192.0.2.0/24}"
 
 # Tailscale CGNAT range. If you don't use Tailscale, delete this block.
 TS_SUBNET="${TS_SUBNET:-100.64.0.0/10}"

@@ -1,5 +1,5 @@
 model:
-  default: MiniMax-M3.1-Flash
+  default: DeepSeek-Flash
   provider: minimax
   base_url: https://api.minimax.io/anthropic
   api_mode: anthropic_messages
@@ -19,13 +19,11 @@ agent:
   run_budget_seconds: 10800
   verbose: false
   reasoning_effort: medium
-  disabled_toolsets:
-    - browser
-    - camofox
+  disabled_toolsets: []
 goals:
   max_turns: 40
 verification_budget:
-  max_tool_calls_per_turn: 40
+  max_tool_calls_per_turn: 100
   max_build_runs_per_turn: 8
   models:
     - gpt
@@ -59,17 +57,38 @@ delegation:
   reasoning_effort: medium
   oneshot_max_children: 4
   provider: minimax
-  model: MiniMax-M3.1-Flash
+  model: MiniMax-M4
   base_url: https://api.minimax.io/anthropic
   api_mode: anthropic_messages
+  backend: model_map
+  backends:
+    model_map:
+      options:
+        - name: middleware
+          description: 'Benign lookups only: find a website or URL, search documents or notes, fetch and summarise a page, trivial renames and formatting. No design, no debugging, no code that matters.'
+          provider: minimax
+          model: MiniMax-M3.1-Flash
+          base_url: https://api.minimax.io/anthropic
+          api_mode: anthropic_messages
+          reasoning_effort: medium
+        - name: executor
+          description: Default. Coding tasks, tests, refactors, and anything complicated but manageable. Runs the work end to end and consults the advisor route when stuck.
+          provider: minimax
+          model: DeepSeek-Flash
+          base_url: https://api.minimax.io/anthropic
+          api_mode: anthropic_messages
+          reasoning_effort: high
+        - name: advisor
+          description: Consult MiniMax-M4 for hard questions, planning an approach, getting unstuck on a recurring failure, and reviewing before declaring done. Send it the full context; it returns guidance, it does not do the work.
+          provider: minimax
+          model: MiniMax-M4
+          base_url: https://api.minimax.io/anthropic
+          api_mode: anthropic_messages
+          reasoning_effort: high
+      default: executor
+  max_spawn_depth: 2
 gateway:
   multiplex_profiles: true
-  profile_routes:
-    - name: lena-lane
-      platform: discord
-      chat_id: '1563323660050366595'
-      profile: lena
-      bot_profile: default
 known_plugin_toolsets:
   webhook:
     - camofox
@@ -77,8 +96,19 @@ _left_core_scoped:
   - camofox
 plugins:
   enabled:
+    - advanced-delegation
+    - aux-ledger
     - camofox
+    - google
+    - grounded-recall
+    - hermes-mobile-app-connector
     - honcho
+    - lsp-navigate
+    - memory-wiki
+    - minimax-quota-429
+    - qqbot
+    - verification-budget
+    - weixin
   disabled: []
   entries:
     grounded-recall:
@@ -95,7 +125,7 @@ _left_core_installed:
   - camofox
 _left_core_used:
   - camofox
-_config_version: 56
+_config_version: 59
 telemetry:
   shared_metrics:
     enabled: true
@@ -114,9 +144,17 @@ model_aliases:
     model: MiniMax-M4
     provider: minimax
     key_env: MINIMAX_API_KEY
+  deepseek:
+    model: DeepSeek-Flash
+    provider: minimax
+    key_env: MINIMAX_API_KEY
 model_overrides:
   minimax:
     MiniMax-M4:
+      context_window: 1000000
+      supports_tools: true
+      supports_reasoning: true
+    DeepSeek-Flash:
       context_window: 1000000
       supports_tools: true
       supports_reasoning: true
@@ -124,3 +162,12 @@ compression:
   target_ratio: 0.15
   threshold: 0.6
   threshold_tokens: 600000
+_default_plugins_installed:
+  - google
+  - hermes-mobile-app-connector
+  - qqbot
+  - weixin
+security:
+  protected_instruction_files: false
+voice:
+  voice_chat_mode: chained

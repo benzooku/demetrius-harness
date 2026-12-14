@@ -46,6 +46,13 @@ agent:
 The gate is read per agent init (`agent/system_prompt.py`), so a new session
 picks it up. Every other model keeps the block.
 
+**The list is not a deny-list, it is an allow-list, and upstream grows it.**
+Upstream adds new model families to `EXECUTION_GUIDANCE_MODELS` in
+`prompt_builder.py` as they benchmark them, so a model you never chose can
+start receiving the mandate after an `hermes update`. When a new model
+family starts behaving differently, diff that tuple against your
+`execution_guidance` list before hunting anywhere else.
+
 **Removing the block removes its good rules with it.** It carries
 `<mandatory_tool_use>`, `<act_dont_ask>`, `<prerequisite_checks>`,
 `<external_state_verification>`, `<literal_preservation>`, `<missing_context>`.
@@ -228,6 +235,15 @@ cached per process, and the serving process must be force-rescanned.
 - **Check which sub-blocks survived a block removal** by grepping the
   persisted prompt for each block's marker string. Reading the config tells
   you what you set, not what the model received.
+- **A config block that no running code reads is not a brake.** Before
+  believing a limit is enforced, confirm the code path that consumes the key
+  actually runs in the serving process. On this host `verification_budget:`
+  (40 tool calls / 8 builds per turn) is read only by the
+  `verification-budget` plugin, whose hooks never register in the live agent,
+  so the block is inert. The brakes that really fire are
+  `agent.execution_guidance` (strips the mandate from the prompt) and
+  `tool_loop_guardrails.hard_stop_enabled: true`. A key that nothing reads
+  looks exactly like a working limit until you assert on a live session.
 - **A run of different failing commands never halts**, only identical args
   do. If the spiral varies its command, layer 2 will not catch it; layer 3
   (budgets) is the backstop.

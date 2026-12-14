@@ -43,7 +43,7 @@ Frist override if not in ad, role target override.
      rule*. If a posting genuinely fits 2 paragraphs (e.g. a one-line
      mini-Ausschreibung), write 2. If 4 helps the flow, write 4.
      The hard rule is *no more than ~280 words total in the body*.
-   - Closing with signature "Mit freundlichen Grüßen / the user".
+   - Closing with signature "Mit freundlichen Grüßen / the user the user".
 
    **Principles (these are the only hard rules):**
    - **No invented facts about experience.** This is non-negotiable.
@@ -83,7 +83,7 @@ Frist override if not in ad, role target override.
    - **Low-pressure meeting ask.** "Würde mich über ein kurzes
      Kennenlernen freuen" or "Kurzes Telefonat wäre super". Never the
      überformuliert version.
-   - **Sender address from profile.md.** Always "Your City, den <D>.
+   - **Sender address from profile.md.** Always "Kenzingen, den <D>.
      <Monat> <YYYY>" regardless of where the user is when sending — recruiters
      don't care.
 

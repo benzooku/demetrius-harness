@@ -37,7 +37,7 @@ if [ ! -f "$DELTA" ]; then
   exit 1
 fi
 
-PROBE='from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f; print([(m, f(m)) for m in ("MiniMax-M3.1-Flash","MiniMax-M3","MiniMax-M4")])'
+PROBE='from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f; print([(m, f(m)) for m in ("MiniMax-M3.1-Flash","MiniMax-M3","MiniMax-M4","DeepSeek-Flash")])'
 
 run_probe() {
   cd "$CHECKOUT"
@@ -59,9 +59,10 @@ is_applied() {
     return 1
   fi
   printf '%s\n' "$out"
-  # Both MiniMax-M3.1-Flash and MiniMax-M4 must be gated in.
+  # M3.1-Flash, M4 and the MiniMax-hosted DeepSeek-Flash must all be gated in.
   if printf '%s\n' "$out" | grep -q "('MiniMax-M3.1-Flash', True)" \
-     && printf '%s\n' "$out" | grep -q "('MiniMax-M4', True)"; then
+     && printf '%s\n' "$out" | grep -q "('MiniMax-M4', True)" \
+     && printf '%s\n' "$out" | grep -q "('DeepSeek-Flash', True)"; then
     return 0
   fi
   return 1
@@ -96,9 +97,10 @@ OUT="$(run_probe)" || {
 echo "$OUT"
 
 if printf '%s\n' "$OUT" | grep -q "('MiniMax-M3.1-Flash', True)" \
-   && printf '%s\n' "$OUT" | grep -q "('MiniMax-M4', True)"; then
+   && printf '%s\n' "$OUT" | grep -q "('MiniMax-M4', True)" \
+   && printf '%s\n' "$OUT" | grep -q "('DeepSeek-Flash', True)"; then
   echo "STATUS: patch is now live."
 else
-  echo "STATUS: patch applied but the gate does not report True for M3.1-Flash and M4. Investigate." >&2
+  echo "STATUS: patch applied but the gate does not report True for M3.1-Flash, M4 and DeepSeek-Flash. Investigate." >&2
   exit 1
 fi

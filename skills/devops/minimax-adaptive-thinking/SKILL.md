@@ -171,11 +171,30 @@ The core patch also covers the aux path, which the plugin never did.
 
 ### STATUS 2026-12-03: RE-APPLIED on branch local/minimax-m31-adaptive-effort-v3
 
-Commit `4a5bca9561` (author: Your Name <you@example.com>) on branch
-`local/minimax-m31-adaptive-effort-v3`, branched from the detached HEAD
-`a6d60eda2a`. The v2 branch delta was re-applied with `git apply --3way`
-against the post-update tree and applied CLEANLY to all 6 files (no conflict
-in `anthropic_adapter.py` this time — upstream had moved the import).
+The patch lives on branch `local/minimax-m31-adaptive-effort-v3`, authored as
+`Your Name <you@example.com>`. Read its current sha with
+`git log -1 local/minimax-m31-adaptive-effort-v3` instead of trusting one
+recorded here: every `hermes update` produces a new commit, and a stale sha
+makes a live patch look lost.
+
+**Re-applying one commit drops the branch's other commits.** A patch branch
+accumulates several fixes (the M3.1 effort route, then the M4 gate entry). After
+any re-apply, read the whole `_MINIMAX_ADAPTIVE_MODEL_PREFIXES` list and run the
+gate probe for EVERY model the branch claims to cover, not just the one you
+cherry-picked. A branch pointer force-moved past a commit silently un-covers a
+model, whose effort then stops reaching the wire with no error.
+
+A partial clobber is the normal outcome, not the exception: an update can land
+the tree on a commit that carries one fix and not the other, so the branch name
+and the gate function both look healthy while one model is uncovered. Answer
+"did this commit survive?" per commit before reading any source:
+
+```bash
+cd ~/.hermes/hermes-agent
+git merge-base --is-ancestor <commit> HEAD && echo in-HEAD || echo lost
+```
+
+Then run the gate probe for each model the lost commit covered.
 
 **M4 gate added on the same branch** (commit `21aa185582`, "fix(minimax): M4
 takes the adaptive-thinking contract like M3.1"). M4 thinks mandatorily and
@@ -249,33 +268,13 @@ disable thinking, so an explicit off is clamped to its minimum).
 `_model_name_is_minimax_adaptive` absent from `agent/` and `plugins/`. The
 checkout is at a DETACHED HEAD (`git status -sb` -> `## HEAD (no branch)`),
 so `hermes update` fast-forwarded past the patched branch again. The patch
-branch `local/minimax-m31-adaptive-effort-v2` still exists; re-apply the
-DELTA per the procedure below (do not cherry-pick).
+branch `local/minimax-m31-adaptive-effort-v2` still exists; re-apply it per the
+procedure below.
 
 `origin/main` never had the fix (no `_model_name_is_minimax_adaptive`), so
 check upstream before re-patching.
 
-**NEW, independent gap (not fixed by the patch): on the OpenAI `/v1`
-chat_completions route, `MiniMaxProfile.build_api_kwargs_extras` only wires
-reasoning controls for the EXACT model id `minimax-m3` / `minimax/minimax-m3`:**
 
-```python
-is_m3 = str(model or "").strip().lower() in {"minimax-m3", "minimax/minimax-m3"}
-if not _is_minimax_global_openai_base_url(base_url) or not is_m3:
-    return {}, {}
-```
-
-`MiniMax-M3.1-Flash` is NOT in that set, so the profile returns no
-`thinking`, no `reasoning_split`, no top-level `reasoning_effort`. Verified
-by calling `ChatCompletionsTransport.build_kwargs(model="MiniMax-M3.1-Flash",
-base_url="https://api.minimax.io/v1", provider_profile=<minimax profile>)`:
-the kwargs contain NO reasoning field for effort=medium AND for effort=xhigh
-(identical empty dict).
-
-Consequence: on `/v1`, `agent.reasoning_effort` is a no-op for M3.1-Flash.
-The Anthropic route at least sends `thinking.budget_tokens` (a legacy shape
-MiniMax does not map to effort), so effort there is also not really controlled
-without the patch.
 
 ### STATUS: the patch was clobbered by `hermes update` and re-applied
 
@@ -337,8 +336,8 @@ the tree loses it. Mitigations, in order of preference:
 
 ### Re-applying the patch after `hermes update`
 
-`hermes update` rewrites the tree, so the old SHAs are gone and each
-cherry-pick conflicts. The branch survives; the commits do not apply.
+`hermes update` rewrites the tree, so the old SHAs are gone. The branch survives;
+whether its commits still apply depends on how far upstream moved.
 
 **First: check whether the stash is even the thing you lost.** `hermes update`
 creates `hermes-update-autostash-<timestamp>`, but its contents are the
@@ -356,7 +355,20 @@ A stash whose diff is already in HEAD (upstream landed it) must be DROPPED,
 not popped — popping duplicates working code and conflicts. Tag it first
 (`git tag stash-backup-<date> stash@{0}`) so it stays recoverable.
 
-**Then: apply the branch DELTA as a patch, not as cherry-picks.**
+**Try a cherry-pick first, fall back to the branch DELTA.** A cherry-pick
+carries the original author and message and often applies clean even across a
+release, because upstream usually leaves the patched lines alone:
+
+```bash
+git -c user.name="the user the user" -c user.email="you@example.com" cherry-pick <commit>
+# resolve any markers, then: git add <file> && git cherry-pick --continue --no-edit
+```
+
+Pass the identity with `-c`: a cherry-pick preserves the author but takes the
+COMMITTER from local config, and this host's shells drift to defaults.
+
+When the base moved far enough that conflicts spread across most files, apply
+the DELTA instead:
 
 ```bash
 BASE=$(git merge-base HEAD <branch>)
@@ -370,16 +382,23 @@ markers only in the ones that did. Typical: one conflict in
 `agent/anthropic_adapter.py`, where upstream added an import and the patch
 added a different one — keep BOTH.
 
+**Resolve a shared dispatch branch by ORDER, not by picking a side.** When
+upstream adds a model to the same branch the patch routes elsewhere, keep both
+contracts: test the patch's narrower gate first, then fall through to upstream's
+set. A `/v1` profile that checks the adaptive model line and only then handles
+upstream's `{m3, m4}` ids satisfies both; taking either side alone silently
+drops one model's reasoning controls.
+
 **Pitfall: scope the diff to the paths the patch touches, then check the
 pathspec covers the source of every TEST you include.** A pathspec that
 includes `tests/` but excludes `gateway/` ships the test without the fix and
 the new test fails. When a cherry-pick adds a test whose source file is
 outside your pathspec, add that file explicitly.
 
-**Land it on a NEW branch, not the old one.** The old branch's commits are
-based on the pre-update tree; forcing them forward makes future diffs
-confusing. Branch from the new HEAD, apply, commit, and update the skill's
-status section with the new branch name.
+**Force the existing patch branch to the new commit; do not mint another
+version.** `git branch -f <branch> HEAD` after committing keeps exactly one
+branch to re-apply from. Stacking `v2`, `v3`, `v4` leaves several stale bases
+and no way to tell which one is current.
 
 **Verify the fix is live** — the shape is built in core now, no plugin trace:
 
@@ -402,6 +421,14 @@ unchanged and still correct.
 
 ## Pitfalls
 
+- **A model can sit in the DeepSeek thinking-replay list and still have no effort
+  contract.** `agent/anthropic_endpoints.py` carries two unrelated prefix tuples:
+  `_DEEPSEEK_THINKING_MODEL_PREFIXES` (which includes `deepseek-flash`) governs
+  replay of prior thinking blocks on a DeepSeek `/anthropic` route, and
+  `_MINIMAX_ADAPTIVE_MODEL_PREFIXES` governs whether `output_config.effort` is
+  sent at all. `_model_name_is_deepseek_thinking` returning True says nothing
+  about effort. Probe `_model_name_is_minimax_adaptive("<model-id>")` for the
+  effort question, and read the tuple you actually care about.
 - `cronjob_manage`'s schema does not expose `reasoning_effort`, so the tool
   silently drops it ("No updates provided"). Use the cron module directly:
   `cron.jobs.update_job(job_id, {"reasoning_effort": "low"})`.
@@ -421,12 +448,24 @@ unchanged and still correct.
   adding its prefix to `_MINIMAX_ADAPTIVE_MODEL_PREFIXES` in
   `agent/anthropic_endpoints.py` plus a test that fails without the change — one
   gate drives both routes, so a single entry fixes `/v1` and `/anthropic` together.
-  **M4 is covered as of the `minimax-m4` prefix entry** (same branch as the
-  M3.1 patch, same procedure: prefix in `agent/anthropic_endpoints.py` plus a
-  test that fails without it). M4 on the Anthropic route sends
-  `thinking: {type: adaptive}` + `output_config.effort`; on `/v1` it sends a
-  top-level `reasoning_effort`. Verify with the probe above, not by grepping
+  **M4 is covered only while the `minimax-m4` prefix entry is present in the
+  tree** (same branch as the M3.1 patch, same procedure: prefix in
+  `agent/anthropic_endpoints.py` plus a test that fails without it). The prefix
+  list changes with every re-apply, so probe it rather than assuming: with the
+  entry, M4 on the Anthropic route sends `thinking: {type: adaptive}` +
+  `output_config.effort` and on `/v1` a top-level `reasoning_effort`; without
+  it, M4 on `/v1` falls back to upstream's `reasoning_split` + thinking toggle
+  and effort stops binding. Verify with the probe above, not by grepping
   for `output_config`.
+- **The adaptive gate and the picker catalog are TWO SEPARATE allowlists, and
+  a new MiniMax model misses both.** The gate decides whether effort reaches
+  the wire; the picker catalog
+  (`hermes_cli/models_catalog_static.py::_MINIMAX_MODELS`) decides whether the
+  model appears in the `/model` dropdown at all. Covering only the gate leaves
+  the model selectable-but-unlisted-looking: it works when named explicitly,
+  yet a user reports it cannot be chosen. When a new MiniMax model ships, check
+  both, and expect the picker fix to need a re-apply after `hermes update`.
+  See the `minimax-model-pairing` skill for the picker side.
 - **A profile running M4 needs its own `model_overrides` entry.** M4 is
   absent from the catalog, so without a per-profile
   `model_overrides.minimax.MiniMax-M4.context_window` the window resolves to
@@ -458,6 +497,15 @@ unchanged and still correct.
   400s on one route can be silently ignored on the other. Send the exact
   kwargs `build_anthropic_kwargs` produces, against the exact base_url in
   the config.
+- **An empty reply from an aux task is a saturation failure, not an outage.**
+  MiniMax-M3 and M2.x on the Anthropic route think until `max_tokens` and
+  return zero characters (`stop_reason: max_tokens`, `textlen=0`, thinking
+  tokens equal to the cap). Short prompts return text fine, so it looks like
+  a broken model on the wrong route when it is really a long prompt plus a
+  thinking-hungry model. MiniMax-M3 is the minimax provider's
+  `default_aux_model`, so titles and summaries land on it. Before suspecting
+  the prompt, check `stop_reason` and the thinking-token count against
+  `max_tokens`: thinking tokens equal to the cap IS the diagnosis.
 - **`model_aliases.<name>.base_url` re-points the alias off its declared
   provider.** The alias switch clears `api_mode` so it re-detects from the
   URL, so an alias with its own `base_url` resolves as `provider=custom` and

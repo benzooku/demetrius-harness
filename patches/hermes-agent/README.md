@@ -1,84 +1,101 @@
-# Hermes agent core patches (MiniMax adaptive thinking)
+# Hermes agent core patch (MiniMax adaptive thinking)
 
-These patches carry two local-only commits made by the user against the
-Hermes source checkout. They are not upstream and they are not part of any
-release. They exist only in this distribution repo so that a second machine
-(the work workstation) can put them back after every `hermes update`.
+One local-only commit against the Hermes source checkout. It is not upstream and it
+is not part of any release. It lives here so a second machine can put it back after
+every `hermes update`.
 
-## What the patches do
+## What it does
 
-Without them, `agent.reasoning_effort` is a silent no-op for MiniMax models.
-The patches make MiniMax M3.1 and M4 receive the adaptive thinking contract:
+Without it, `agent.reasoning_effort` is a silent no-op for MiniMax models: Hermes
+sends the legacy `thinking: {type: enabled, budget_tokens: N}` shape, MiniMax
+accepts it with HTTP 200 and ignores the budget, and every turn runs at the server
+default.
 
-- on the anthropic route, `thinking.type=adaptive` plus `output_config.effort`
-- on the `/v1` route, a top-level `reasoning_effort`
+The patch makes three models take the adaptive contract (`thinking.type=adaptive`
+plus `output_config.effort`):
 
-The gate is `_model_name_is_minimax_adaptive` in
-`agent/anthropic_endpoints.py`. One gate function drives both routes, so both
-patches below touch it.
+- `MiniMax-M3.1-Flash`
+- `MiniMax-M4`
+- `DeepSeek-Flash` (the third-party model MiniMax hosts on the same platform)
 
-Commit 1 (`4a5bca9561`) sends `output_config.effort` to MiniMax-M3.1.
-Commit 2 (`21aa185582`) extends the same gate so M4 takes the contract too.
+`MiniMax-M3` and `M2.x` keep manual thinking.
+
+The gate is `_model_name_is_minimax_adaptive` in `agent/anthropic_endpoints.py`.
+`_supports_adaptive_thinking` in `agent/anthropic_adapter.py` consults it, and an
+explicit off is clamped to `effort: low`, because M3.1 and M4 run at `max` when
+effort is omitted and return HTTP 400 on `thinking: disabled`.
 
 Files touched:
 
-- `agent/anthropic_adapter.py`
 - `agent/anthropic_endpoints.py`
-- `agent/reasoning_effort.py`
-- `plugins/model-providers/minimax/__init__.py`
+- `agent/anthropic_adapter.py`
 - `tests/agent/test_minimax_provider.py`
-- `tests/plugins/model_providers/test_minimax_profile.py`
+
+## Measured (2026-12-14, api.minimax.io/anthropic)
+
+| shape | result |
+|---|---|
+| `thinking: adaptive` + `output_config.effort` low/max/xhigh | 200, thinking blocks |
+| legacy `budget_tokens` 200 / 2000 / 16000 | 725 / 702 / 758 thinking tokens, flat |
+| effort low vs max, same task | 390/456 vs 788/845 thinking tokens |
+| `thinking: disabled` | 200 on DeepSeek-Flash, 400 on M3.1 and M4 |
 
 ## Provenance
 
 | | |
 |---|---|
-| Base SHA | `a6d60eda2aa6d0bf59189a79647ca8e35600a141` |
-| Tip SHA | `21aa1855821cfa9c1839d93c0af636b5312bdb9b` |
+| Base SHA | `3158e0779add50282a6fa69e16e4eb2a26a9a623` (v1.0.4) |
+| Tip SHA | `5ddbc08e1d27a1e02a74e2b223670d14c5878623` |
 | Branch | `local/minimax-m31-adaptive-effort-v3` |
 | Upstream remote | `git@github.com:NousResearch/hermes-agent.git` |
 
 ## Files in this directory
 
-- `0001-fix-minimax-send-output_config.effort-to-MiniMax-M3..patch` — commit 1
-- `0002-fix-minimax-M4-takes-the-adaptive-thinking-contract-.patch` — commit 2
-- `combined-delta.patch` — both commits as one delta, for `git apply --3way`
+- `0001-fix-minimax-M3.1-M4-and-DeepSeek-Flash-take-the-adaptive.patch` — the commit
+  as an mbox, for reading or `git am` in a throwaway clone
+- `combined-delta.patch` — the same change as a plain diff, for `git apply --3way`
 
 ## Applying
-
-Use the combined delta with 3-way merge:
 
 ```bash
 cd "$HOME/.hermes/hermes-agent"
 git apply --3way ../hermes-distribution/patches/hermes-agent/combined-delta.patch
 ```
 
-Or run the helper, which probes first and only applies when needed:
+Or run the helper, which probes first and only applies when the gate is missing:
 
 ```bash
 bash ~/repos/hermes-distribution/scripts/apply-agent-patches.sh
 ```
 
-The individual mbox patches exist for reading and for manual `git am` in a
-throwaway clone. They are not the recommended path on a real checkout.
+## Warning: `hermes update` removes this patch
 
-## Warning: `hermes update` removes these patches
+`hermes update` rewrites the checkout to upstream code, so the local commit
+disappears from the working tree. Re-apply the delta, then commit and force the
+branch:
 
-`hermes update` rewrites the checkout to upstream code, so the local commits
-disappear from the working tree and the old SHAs are gone. The documented
-recovery is to re-apply the branch DELTA with `git apply --3way`.
+```bash
+cd "$HOME/.hermes/hermes-agent"
+git apply --3way ../hermes-distribution/patches/hermes-agent/combined-delta.patch
+git add agent/anthropic_endpoints.py agent/anthropic_adapter.py tests/agent/test_minimax_provider.py
+git -c user.name="Your Name" -c user.email="you@example.com" \
+  commit -m "fix(minimax): adaptive thinking contract"
+git branch -f local/minimax-m31-adaptive-effort-v3 HEAD
+```
 
-Never cherry-pick the individual commits. After an update their parent SHAs no
-longer exist in the tree, so a cherry-pick has nothing to apply against and
-leaves the checkout in a half-patched state. Re-applying the delta is the only
-supported route.
+The pre-commit hook needs the dev environment: run `source ./activate` at the
+checkout root first, or the commit is rejected with "git hook needs the Hermes dev
+environment".
+
+Never cherry-pick an old commit by SHA after an update: its parent no longer exists
+and the checkout ends up half-patched. The delta is the supported route.
 
 After applying, confirm the gate is live:
 
 ```bash
 cd "$HOME/.hermes/hermes-agent"
-venv/bin/python -c "from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f; print([(m, f(m)) for m in ('MiniMax-M3.1-Flash','MiniMax-M3','MiniMax-M4')])"
+venv/bin/python -c "from agent.anthropic_endpoints import _model_name_is_minimax_adaptive as f; print([(m, f(m)) for m in ('MiniMax-M3.1-Flash','MiniMax-M3','MiniMax-M4','DeepSeek-Flash')])"
 ```
 
-Expected: `True` for `MiniMax-M3.1-Flash` and `MiniMax-M4`, `False` for plain
-`MiniMax-M3`.
+Expected: `True` for `MiniMax-M3.1-Flash`, `MiniMax-M4` and `DeepSeek-Flash`,
+`False` for plain `MiniMax-M3`.

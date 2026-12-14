@@ -6,6 +6,7 @@ Covers the identities the LA1 sheets (Blatt 05 and later) ask about:
   * the conjugate identity (a+bw)(a-bw) = a^2 - b^2 d and the field inverse
   * the Cayley map t -> (t-i)/(t+i) onto S = {|z| = 1, z != 1}
   * the Q(omega) arithmetic with omega^2 = -3
+  * divisibility in a field: every nonzero a divides every b, 0 divides only 0
 
 Every check is either symbolic (sympy) or exact integer arithmetic, so a PASS
 means the identity holds, not that it looked right. Nothing here is a proof
@@ -251,6 +252,39 @@ def q_omega_checks() -> None:
     )
 
 
+# --------------------------------------------------------------------------
+# 5. Divisibility in a field: K^x = K \ {0} in its divisibility reading
+# --------------------------------------------------------------------------
+
+def field_divisibility_checks() -> None:
+    # Plain integer arithmetic, no sympy needed.
+    for p in (5, 7, 11):
+        K = range(p)
+        missed = [
+            (a, b)
+            for a in K if a != 0
+            for b in K
+            if not any((a * c) % p == b for c in K)
+        ]
+        check(
+            f"F_{p}: every nonzero a divides every b",
+            not missed,
+            str(missed[:5]),
+        )
+        zero_div = sorted({b for b in K if any((0 * c) % p == b for c in K)})
+        check(
+            f"F_{p}: 0 divides only 0",
+            zero_div == [0],
+            str(zero_div),
+        )
+
+    # 0 is never invertible in a ring with 0 != 1: 0*a = 0 for every a.
+    check(
+        "0*a = 0 for every a (so 0 has no multiplicative inverse)",
+        all((0 * a) % 11 == 0 for a in range(11)),
+    )
+
+
 def main() -> int:
     print("== quadratic ring and norm ==")
     norm_checks()
@@ -260,6 +294,8 @@ def main() -> int:
     cayley_checks()
     print("\n== Q(omega) ==")
     q_omega_checks()
+    print("\n== divisibility in a field ==")
+    field_divisibility_checks()
 
     print()
     if FAILURES:

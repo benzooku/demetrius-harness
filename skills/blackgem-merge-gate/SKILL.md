@@ -189,6 +189,47 @@ release pipeline that signs and pushes images is not a doc-only diff.
 
 ## Step 2 — Freeze the branch
 
+### Step 2a — Mechanical hygiene runs BEFORE the reviewer, not after
+
+**The reviewer judges code. A script judges docs.** Run the checkers
+first and fix what they report before spending a reviewer on the branch.
+Doc-drift findings are unbounded and self-renewing: every round's fixes
+move the lines the docs cite, which manufactures the next round's
+findings. A gate that reviews doc hygiene and code correctness in one
+pass will churn on prose forever while the code underneath never gets a
+verdict.
+
+The checkers already exist. If they run AFTER the review, a reviewer keeps
+finding by hand what a script should have refused. Run them now:
+
+```bash
+~/.hermes/bin/wiki-stale
+~/.hermes/bin/spine-lint .hermes/PROJECT.md --fw-dir ~/vault/blackgem/future-work
+```
+
+Every FAIL must be fixed on the branch, or explicitly waived in the FW
+entry with a reason, before the reviewer is dispatched. A branch that
+reaches the reviewer with a red checker is a wasted review round.
+
+**Re-measure the numbers the spine records before trusting them.** A spine
+that carries `tests_passing` / `last_precommit` measured at an older SHA is
+stale about the branch that carries it, and the dispatcher reads those
+fields as current. Compare the recorded count and SHA against a fresh run
+on the tip; a one- or two-test drift is normal and must be corrected in
+the same pass, not left for the reviewer to notice.
+
+Two consequences for the reviewer brief:
+
+- **Doc-hygiene findings are out of scope for the reviewer.** A citation
+  that moved, a stale SHA, a claim with no file:line — the checkers own
+  those. The brief says so, so the reviewer spends its budget on
+  behaviour, authorization, tenancy, test quality and design.
+- **A claim-audit pass stays in scope, but narrowed.** A reviewer still
+  checks claims that are about BEHAVIOUR ("this guard raises before the
+  write", "this path returns 403"), because no script can read a
+  sentence and know what the code does. It does not re-check whether a
+  line number in a markdown bullet still points at the right line.
+
 ```bash
 git branch --show-current          # must be the phase branch
 git status --short                 # must be empty
@@ -327,26 +368,49 @@ nothing else — no prose, no markdown fence.
 Both reviewers must pass. The adversarial brief is in
 `references/reviewer-brief.md`.
 
-### Pin the reviewer to MiniMax-M3.1-Flash
+### Pin the reviewer to MiniMax-M4
 
-The reviewer MUST run on `MiniMax-M3.1-Flash`. Measured on 2026-12-02 with a
-planted-bug review task (3 planted defects, scored by hand):
+The reviewer runs on **MiniMax-M4**, not on the coding model. the user's call,
+2026-12-07: M4 manages, reviews and oversees; M3.1 Flash codes, writes
+tests and researches. See the `minimax-model-pairing` skill.
 
-| model | contract | planted found | false positives | out tok |
-|---|---|---|---|---|
-| MiniMax-M3.1-Flash | adaptive | 3/3 | 0 | ~3.5k |
-| MiniMax-M3 | effort only, no thinking block | 3/3, then 2/3, then 1/3 | 0 | ~0.4k |
-| MiniMax-M3 | adaptive thinking | 0/3 — returned EMPTY text | 0 | 0 |
+The old rule pinned reviewers to `MiniMax-M3.1-Flash` on the strength of a
+2026-12-02 planted-bug measurement. That measurement is still true and
+still stands for what it measured — M3.1 Flash finds planted defects, and
+plain M3 loses them across repeated runs. It does not say Flash is the
+right reviewer for THIS gate. FW-068 went five rounds under a Flash
+reviewer (12, 9, 13, 12, 8 findings) and the finding lists were dominated
+by citation drift a mechanical checker should have caught, with the layer
+underneath surfacing one round late each time. Review is the
+highest-judgment job in the system; it gets the strong model.
 
-M3 without a thinking block is the cheapest and fastest by a wide
-margin, and it still loses defects across repeated runs of the SAME
-task. Do not save the tokens by reviewing on M3.
+The reviewer runs on the **`advisor` route**, which is `MiniMax-M4`. Since
+2026-12-14 delegation is in `model_map` mode, so the reviewer is chosen per
+task and no config flip is needed:
 
-The reviewer route is pinned in the profile config, not per dispatch:
-`delegation.model: MiniMax-M3.1-Flash`, `delegation.base_url:
-https://api.minimax.io/anthropic`, `delegation.api_mode:
-anthropic_messages`, `delegation.reasoning_effort: medium`. Every
-`delegate_task` subagent uses it.
+```
+delegate_task(tasks=[{"goal": "...", "option": "advisor"}])
+```
+
+`delegation.model` and `delegation.provider` are INACTIVE in this mode. The old
+flip-and-restore recipe (`hermes config set delegation.model MiniMax-M4`,
+dispatch, restore) does nothing now, and a review dispatch that omits `option`
+lands on the `executor` route instead of M4.
+
+Confirm the child actually got it: a routed result carries its `route`, and
+`delegate_task(action='list')` reports each child's model and status. Expected
+is not is.
+
+M4 needs its own `model_overrides` block in every profile that runs it,
+or it resolves to a 204,800-token window instead of its real 1M and the
+compression trigger fires early. The block is in this profile's
+`config.yaml`; the pairing skill has the three-step check. Never send
+M4 `none` or `minimal` effort: thinking is always on and the API
+defaults to `max` when effort is omitted.
+
+Coding, test-writing and research children stay on
+`MiniMax-M3.1-Flash` at `effort: medium`. Never Flash at `low` — it
+returns empty text on this host's routes.
 
 **If the reviewer comes back with ZERO text, check the route first.** M3
 and M2.x on the anthropic endpoint think until `max_tokens` and return
@@ -731,6 +795,14 @@ round the gate does NOT run** — the entry goes back to the user with the
 round-1 and round-3 findings side by side and a specific question:
 *is the spec wrong, or the approach?*
 
+**The cap counts CODE rounds only.** the user's call, 2026-12-07: doc-hygiene
+findings are handled by Step 2a's checkers before the reviewer is
+dispatched, so a round spent on citation drift no longer consumes the
+budget. When an entry is over the cap, the exit is to split the gate and
+run a code-only round, not to argue with the counter and not to merge
+unreviewed. FW-068 is the case this was written for: five rounds, 54
+findings, and the code underneath was never the problem.
+
 Before the cap is hit, these are the signals that the loop is going the
 wrong way and you should stop early rather than burn rounds:
 
@@ -796,8 +868,19 @@ bounds consecutive FAILs.
   Protocol.UndefinedError from an isolated worktree** — re-run in the
   main checkout with `MIX_TEST_PARTITION` set to an isolated DB before
   believing it.
-- **Never merge before the review.** The whole point of the gate is that
-  `development` only receives code an independent reviewer approved.
+- **Deleting a corpus or directory on a branch leaves dangling pointers everywhere else, and they do not show up in the conflict list.** A branch that deletes a whole tree conflicts only on the files the base branch happened to modify. Every OTHER reference to that tree — in a spine, a plan file, an install doc, a CONTEXT section — survives the merge as a live link to a path that no longer exists, and `spine-lint`'s `prose-paths` check only covers paths named in spine fields, not prose in other files. Before merging a deletion, inventory the references across the merged tree and re-point them in the same change:
+
+  ```bash
+  git grep -n '<deleted-dir>' $(git merge-tree --write-tree development BRANCH | head -1) -- 2>/dev/null
+  ```
+
+  Report the count of live references, not the count of conflicts. A merge that resolves two conflicts and leaves forty dangling pointers is not done, and the next session reads those pointers as truth.
+
+  **Check whether each referenced path ever existed in this repo before blaming the deletion.** A pointer can be stale for a second reason: the path was never in this repo's history at all, because the history was recreated or the doc was written against a different layout. `git log --all --format=%H -1 -- <path>` returning nothing means the deletion did not break it, so there is nothing to re-point and no recipe to write. Confusing the two produces a re-point plan full of invented targets, and a later session spends its budget mapping slugs to files that do not exist. Establish which case you are in per path, then act only on the ones the deletion actually orphaned.
+
+- **Determine which side of a state-block conflict is newer before taking `--ours` or `--theirs`.** The side names are not a chronology: in a merge of the base branch INTO the phase branch, `--theirs` is the base and `--ours` is the branch, which is the opposite of what a reader assumes. Diff each side against the merge base and read what each actually changed (`git diff $(git merge-base HEAD OTHER)..OTHER -- <file>`), then compare the field sets. A side that changed nothing outside the state block and carries an older review state is superseded, whatever its name. Check any size budget the file must satisfy on BOTH sides before choosing: the wrong side can be a few bytes over a limit the right side passes, so following a "resolve on the base copy" instruction can produce a file that fails its own checker. Record which side won and why in the merge commit message.
+
+- **Never take a child's word for what a branch contains when deciding the merge sequence.** A child characterising another branch as "almost empty" or "redundant" may have read a truncated diff. Verify with `git diff --stat development..OTHER` before dropping a branch from the sequence — the cost is one command and the cost of being wrong is a lost branch or a broken merge order.
 - **Never paste the implementer's summary into the reviewer brief.** It
   converts an independent check into a confirmation-bias check. The
   reviewer re-derives the claims.

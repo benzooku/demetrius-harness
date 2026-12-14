@@ -1,15 +1,15 @@
 ---
 name: nixos-neovim-thinkpad
-description: Use when changing or debugging Neovim/LazyVim on the user's t480s.
+description: Use when changing or debugging Neovim/LazyVim on the user's <host>.
 version: 1
 license: MIT
 metadata:
   hermes:
-    tags: [neovim, lazyvim, nixos, t480s]
+    tags: [neovim, lazyvim, nixos, <host>]
     related_skills: []
 ---
 
-# Neovim on the NixOS ThinkPad (t480s)
+# Neovim on the NixOS <laptop> (<host>)
 
 ## When to Use
 
@@ -26,7 +26,7 @@ flake at `~/nixos`. Config source of truth is `~/nixos/home/nvim/`.
 (`home.file.".config/nvim" = { source = config.lib.file.mkOutOfStoreSymlink
 nvimConfigDir; recursive = false; }` in `home/nvim.nix`). The chain is
 `~/.config/nvim` -> `<hash>-home-manager-files/.config/nvim` ->
-`<hash>-hm_nvim` -> `/home/ben/nixos/home/nvim`.
+`<hash>-hm_nvim` -> `~/nixos/home/nvim`.
 
 **Consequence:** editing `~/nixos/home/nvim/...` takes effect IMMEDIATELY, no
 rebuild needed. Verified: writing `return 7` into `lua/config/indent.lua` made
@@ -45,23 +45,23 @@ worktree path: it is the git-tracked one and unambiguous.
 
 Git identity in that repo is `Your Name <you@example.com>`.
 
-## Reaching the t480s
+## Reaching the <host>
 
 The LAN address can be unreachable (host asleep or route not yet up) while the
 tailnet address still answers. Try the tailnet IP first, fall back to LAN:
 
 ```bash
-ssh ben@100.98.67.52   # tailnet
-ssh ben@192.168.178.94 # LAN
+ssh ben@198.51.100.52   # tailnet
+ssh ben@192.0.2.94 # LAN
 ```
 
-## Working on the t480s over SSH
+## Working on the <host> over SSH
 
 Everything runs through two shells - your local one and the remote one - so
 quotes, apostrophes and newlines have to survive both.
 
 - **Transfer file CONTENT with `scp`, never as a quoted heredoc.**
-  `scp file ben@100.98.67.52:/path` is binary-safe. A heredoc piped
+  `scp file ben@198.51.100.52:/path` is binary-safe. A heredoc piped
   through `ssh host '...'` is not: the outer single quotes are closed by
   the first apostrophe inside, and the remainder is executed on YOUR
   machine as local commands. Symptom: `bash: line 41: resolve,: command
@@ -70,6 +70,14 @@ quotes, apostrophes and newlines have to survive both.
   <file>`.** `git commit -F -` with a heredoc hits the same quoting trap,
   and one apostrophe in the message (e.g. "nvim-lint's") is enough to
   break it. If the message got mangled, `git commit --amend -F <file>`.
+- **Force the committer identity on the command, do not trust the host
+  config.** `git -c user.name="the user the user" -c user.email="you@example.com"
+  commit -F <file>`, then confirm with
+  `git log -1 --pretty=format:'%an <%ae>'`. A remote shell can carry a
+  different identity than the local one, and silently rewriting drifted
+  history is worse than stopping to ask.
+- **Committing is not pushing.** Leave the commit local and offer the push
+  unless pushing was part of the ask.
 - **Verify what landed before building on it.** After writing a config
   file on the host, parse or grep it there: for XML,
   `python3 -c "import xml.dom.minidom; xml.dom.minidom.parse('...')"`.
@@ -226,6 +234,60 @@ Everything else keeps LazyVim's defaults.
   key is *extended*, everything else in `opts` is deep-merged. Verify with
   `require("lazy.core.config").plugins["which-key.nvim"].opts` - not
   `require("which-key.config").options`, which is empty before `setup()`.
+
+## Before installing anything: check what is already there
+
+An "install X into my nvim" ask is usually already satisfied. Read the live
+state first and report it, rather than installing on top of a working setup.
+
+```bash
+ssh ben@198.51.100.52 'ls ~/.local/share/nvim/mason/packages/'
+ssh ben@198.51.100.52 'grep -n "ensure_installed" -A 30 ~/nixos/home/nvim/lua/plugins/lsp.lua'
+ssh ben@198.51.100.52 'cat ~/.local/share/nvim/mason/packages/<pkg>/VERSION'
+```
+
+A package present under `mason/packages/` with a symlink in `mason/bin/` and an
+entry in `opts.servers` is installed and wired. The deliverable is then proof it
+attaches, not an install.
+
+**Prove an LSP works with a real request round trip, not just a client count.**
+A client name in `vim.lsp.get_clients()` shows nvim started the server, not that
+the server answers. Send `textDocument/documentSymbol` and assert a nil error:
+
+- write the probe `.lua` + a small sample file of the target language locally,
+  `scp` both to `/tmp` on the host (never a heredoc through ssh, see above);
+- drive nvim in a **tmux** session with `vim.defer_fn` (headless runs before
+  `VimEnter`, see Pitfall 4), have the probe write its result to a file, and
+  poll for that file from the ssh side;
+- `scp` the driver `.sh` too, then `ssh host 'bash /tmp/driver.sh'`.
+
+The probe prints `filetype`, the client count and names, and the
+`documentSymbol` error/count. Clean up the `/tmp` files on the host afterwards.
+
+## Elixir LSP status (verified 2026-12-08)
+
+elixirls is installed and working. Nothing to set up.
+
+- Mason package `elixir-ls` v0.31.1 (receipt `2026-11-02-joyful-yogurt`) at
+  `~/.local/share/nvim/mason/packages/elixir-ls/`, symlinked as
+  `~/.local/share/nvim/mason/bin/elixir-ls`.
+- Declared in `lua/plugins/lsp.lua` under `opts.servers.elixirls` with
+  `dialyzer.enable = false` and `formatter.mix_format = true`, line_length 98.
+- Elixir 1.19 and Erlang 28 come from Nix (`beamPackages.elixir_1_19`,
+  `beam28Packages.erlang` in `home/packages.nix`), so no asdf on the <host>.
+- Attach proof: opening an `.ex` file in a real tmux session gives
+  `clients: 1, name=elixirls` and a successful `textDocument/documentSymbol`
+  round trip.
+
+Running the server binary bare from `/` logs "Elixir sources not found
+(checking in /)". That is only the missing project context, not a broken
+install. It does not appear inside a real project.
+
+**Maven is not a Neovim package manager.** A request to install a language
+server "with maven" names the wrong tool — Maven builds Java projects. Mason is
+the Neovim package manager here (and matches the user's standing "machs mit mason,
+nicht über nix" call). Say the mismatch in one line, name the tool you used
+instead, and carry on.
 
 ## Verification commands
 

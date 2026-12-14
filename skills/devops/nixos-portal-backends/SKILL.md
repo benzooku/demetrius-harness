@@ -109,8 +109,8 @@ Hyprland 0.57 `hyprctl dispatch` is lua-only and rejects the old syntax:
 
 ```bash
 cd ~/nixos && git add nix/hyprland.nix
-git -c user.name="the user" -c user.email="you@example.com" commit -m "..."
-printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake /home/ben/nixos#main
+git -c user.name="the user the user" -c user.email="you@example.com" commit -m "..."
+printf '%s\n' "$SUDO_PW" | sudo -S nixos-rebuild switch --flake ~/nixos#main
 ```
 
 Commit as `Your Name <you@example.com>` - subagent shells drift to other
@@ -121,7 +121,7 @@ reload the new config. It is not needed after a fresh login.
 
 ## Verified fix
 
-t480s, commit `570df1c` in `~/nixos` (2026-11-09): the `default = [ "*" ]`
+<host>, commit `570df1c` in `~/nixos` (2026-11-09): the `default = [ "*" ]`
 plus `xdg-desktop-portal-gnome` combination was silently breaking every file
 save dialog. Confirmed by reproducing the `FileChooser` failure with `gdbus`
 before the change and getting a real `xdg-desktop-portal-gtk` window after it.

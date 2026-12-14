@@ -2,7 +2,7 @@
 name: host-cleanup
 description: Safely reclaim disk and remove stale files from a host.
 version: 0.1.0
-author: the user (your-handle), Hermes Agent
+author: the user, Hermes Agent
 license: MIT
 platforms: [linux]
 metadata:

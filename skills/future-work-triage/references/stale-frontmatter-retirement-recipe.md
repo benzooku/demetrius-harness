@@ -127,7 +127,7 @@ Append a row to the index table:
 
 ```bash
 cd <project-root>
-git config user.name "the user"
+git config user.name "the user the user"
 git config user.email "you@example.com"
 git -C ~/vault/blackgem add future-work/
 git -C ~/vault/blackgem commit -m "docs(future-work): retire FW-NNN — <one-line description of the fix>

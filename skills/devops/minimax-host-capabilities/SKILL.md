@@ -114,6 +114,33 @@ and `temperature: 0.0` alongside adaptive thinking is accepted without error.
 
 Accepted effort levels: `low | medium | high | xhigh | max`.
 
+## Third-party models on the MiniMax key
+
+The plan key reaches third-party models alongside the MiniMax line. Probe the id
+before assuming a route does not serve it: `GET https://api.minimax.io/v1/models`
+lists what the key can actually reach, which is wider than the docs' model table.
+
+`DeepSeek-Flash` answers on both routes (Anthropic `/anthropic` and OpenAI
+`/v1`), and its thinking contract differs from M3.1 and M4 in the one place that
+matters for a toggle:
+
+| shape | result |
+|---|---|
+| `thinking: {"type":"adaptive"}` + `output_config.effort` (low / max / xhigh) | 200, thinking blocks returned |
+| `thinking: {"type":"disabled"}` | 200, no thinking |
+| `output_config.effort: "none"` | 200, no thinking |
+| legacy `thinking: {"type":"enabled","budget_tokens": N}` | 200, budget ignored: N = 200 / 2000 / 16000 gave 725 / 702 / 758 thinking tokens on one prompt |
+| tool use | works, `stop_reason: tool_use` |
+
+M3.1 and M4 both **400** on `disabled` and on `effort: none`; DeepSeek-Flash
+accepts them. A request shape that is a hard error on the MiniMax line is a
+working off-switch here, so a config copied between the two silently changes
+meaning.
+
+Whether the effort levels separate thinking volume on this model is NOT
+measured. Do not plan spend around its effort levels until a converging task has
+been sampled across them.
+
 ## Calling a model directly (bypassing Hermes)
 
 To compare models, benchmark them, or script a prompt, call the

@@ -14,11 +14,11 @@ metadata:
 
 ## What this is for
 
-A setup that keeps `~/vault` (the Obsidian vault, source of truth) in sync with a Nextcloud WebDAV endpoint at `ben/general/`, with no user interaction. Used for: editing the same notes from Obsidian on NixOS and from a Windows NC desktop client, with the server as the broker.
+A setup that keeps `~/vault` (the Obsidian vault, source of truth) in sync with a Nextcloud WebDAV endpoint at `$USER/general/`, with no user interaction. Used for: editing the same notes from Obsidian on NixOS and from a Windows NC desktop client, with the server as the broker.
 
 ## Components (all live on this host)
 
-- **rclone** — does the actual transfer. Config: `~/.config/rclone/rclone.conf`. Remote: `nextcloud-vault` (type=webdav, url=`http://localhost:8880/remote.php/dav/files/ben/general/`, vendor=nextcloud). **Auth is an app password, not the login password** — NC intentionally rejects login passwords for WebDAV.
+- **rclone** — does the actual transfer. Config: `~/.config/rclone/rclone.conf`. Remote: `nextcloud-vault` (type=webdav, url=`http://localhost:8880/remote.php/dav/files/$USER/general/`, vendor=nextcloud). **Auth is an app password, not the login password** — NC intentionally rejects login passwords for WebDAV.
 - **`~/.hermes/scripts/sync_vault_to_nextcloud.sh`** — thin wrapper: `rclone bisync` between `OBSIDIAN_VAULT_PATH` (default `~/vault`) and `nextcloud-vault:`, honors `--quiet` and `--dry-run`. Excludes `**/.git/**` — see the pitfall below. The bisync state lives in `~/.local/state/vault-bisync`.
 - **`~/.hermes/scripts/vault_watch.py`** — inotify watcher. Recursive, 5s debounce, calls the sync script. Maintains its own wd→path map (inotify_simple 2.0 has no `add_watch(recursive=True)`). Requires `inotify_simple` (pip install --user --break-system-packages).
 - **`~/.config/systemd/user/vault-sync.service`** — runs the watcher as a user service, `Restart=on-failure`, `After=docker.service` (so the NC container is up before we try to sync on boot). Linger must be enabled (`loginctl enable-linger $USER`).
@@ -53,7 +53,7 @@ The watcher debounces ~5s, so a file written and immediately checked may not
 have synced yet. Wait briefly, or re-check, before concluding a sync failed.
 
 **The remote path includes the pack directory.** The remote is rooted at
-`ben/general/`, so a vault note at `<vault>/Kochen/Rezepte/Foo.md` lives at
+`$USER/general/`, so a vault note at `<vault>/Kochen/Rezepte/Foo.md` lives at
 `nextcloud-vault:Kochen/Rezepte/Foo.md` — dropping the pack prefix gives
 `ERROR : directory not found`. When unsure of the remote layout, list the
 root first: `rclone lsf --config ~/.config/rclone/rclone.conf nextcloud-vault:/`

@@ -248,6 +248,25 @@ spine-author bug — surface it in the brief ("the spine has no backlog
 pointers; ask the user to add them") and proceed with `next_task`
 only.
 
+### Step 3a-pre: the user's standing priority order
+
+When more than one candidate is legal, rank by this order. It is standing
+instruction, not a per-session preference:
+
+1. **Fix broken features.** Something that exists and does not work.
+2. **Fix bugs and bad features.** Works, but wrong or bad.
+3. **Implement new features.**
+4. **Minor bugs only when nothing else is left.**
+
+This ranks candidates *within* what the gate allows. It never overrides
+the unfinished-business gate below: a tier-0 review-blocked entry still
+comes first, because the gate is about not building on known defects.
+
+A consequence worth naming: when the gate is open, mechanical work that
+needs no reviewer (frontmatter repairs, stale-number fixes, doc-claim
+corrections) is legal and should be picked up rather than idling. The
+gate blocks new features and bugfixes, not bookkeeping.
+
 ### Step 3b: The unfinished-business gate — check BEFORE resolving a target
 
 **Never dispatch a new feature or bugfix while a review-blocked entry
@@ -889,6 +908,35 @@ Do NOT include:
 > section lives in the project notes —
 > `$NOTES`, section
 > "Pitfalls".
+
+### Judge a child's liveness by transcript mtime, not by status
+
+`delegate_task(action='list')` reporting `running` means the runtime has
+not given up on the child. It does not mean the child is working. A
+child that launched a long command in the background and then waited on
+it sits at `running` for as long as the runtime tolerates, and if it
+never polls the output file it stays there indefinitely after the command
+has already finished.
+
+Check the append-only transcript's mtime against the clock:
+
+```bash
+date '+%T'
+stat -c '%y' ~/.hermes/profiles/hermes2/cache/delegation/live/<id>/task-0.log
+tail -5 ~/.hermes/profiles/hermes2/cache/delegation/live/<id>/task-0.log
+```
+
+Under 10 minutes old is alive. 10 to 25 is slow but plausible for a long
+probe; record it and leave it alone. Over 25 with the manifest still
+saying `running` is stalled, and the remedy is a steer, not a wait:
+tell the child to stop investigating and emit what it has, and paste in
+any result you already hold so it does not have to re-derive it. A child
+that burned its budget waiting on a finished background command will
+happily take the steer and report, but it will not come back on its own.
+
+Do not re-dispatch the same long task in response to a stall. Salvage the
+transcript first: what it established before wedging is usually the
+expensive half of the answer.
 
 ### Verification gate mechanics (when the spine-write gate fires)
 

@@ -423,15 +423,11 @@ confirm the regular schedule is still healthy.
   Without one of these, the agent spends the first turn of every cron
   rediscovering the path. The fix is the same in every cron session
   and should be encoded in  the prompt, not re-derived from scratch.
-- **A dedupe/watchdog script's own manual test runs consume its dedupe
-  state.** A watchdog that suppresses a repeated warning by writing a
-  state file will treat your hand-run verification as "already warned"
-  and go silent — so the FIRST scheduled tick delivers nothing and the
-  job looks broken in production while being perfectly healthy. Clear the
-  dedupe state file as the last step of the verification, then verify the
-  script again on a clean state. Rule: a stateful alert script must be
-  verified twice, once to prove it emits and once (after clearing state)
-  to prove the de-dupe works.
+- **A cron tick that blocks on a child dies and takes the child with it.** In a cron session `delegate_task` does not return a handle and continue; it blocks until the child finishes. The tick's inactivity timeout (default 600s) then kills the run mid-wait, and the child goes with it. A supervisor job must therefore never dispatch long work. Put the rule in the prompt as an explicit prohibition, and give the tick a queue file it reads, does one bounded step from, and appends a log line to. Work too big for a tick gets recorded as `needs-long-session` for the interactive session to pick up, which is a reported outcome, not a failure.
+- **A tick that finds something must write it down before it investigates further.** Ticks hit a tool-call cap like any other agent turn, and a cap hit mid-write loses the finding entirely: the tick reports it in its final message, the message goes to an inbox nobody reads at 03:30, and the next tick rediscovers the same thing. When a tick discovers a correction to the dispatcher's own instructions, a defect in a tool, or a fact that changes the queue, its next action is the write, not another probe. Budget for the write first and treat remaining investigation as optional.
+- **A supervisor cron needs a liveness recipe, not a status check.** Whether work is happening is answered by the mtime of a live delegation's transcript against the clock, not by any status field. Give the prompt the exact commands (`stat -c '%y' ~/.hermes/profiles/hermes2/cache/delegation/live/<id>/task-0.log`, plus a read of the last lines of that same file) and the thresholds, so the tick judges rather than guesses. Without thresholds a tick either interferes with healthy work or ignores a wedged child.
+- **A cron cannot run while the host sleeps, and a missed tick is skipped, not queued.** `catch_up` defaults to false for recurring jobs. Before promising unattended overnight coverage, check that the machine will stay awake (`systemctl is-active sleep.target suspend.target`), and say plainly when the coverage is best-effort rather than reliable.
+- **An unattended run needs a queue file, not a long prompt.** The prompt states the hard rules and the liveness recipe; a separate file in a git repo holds the queue, the constraints, and an append-only log. Each tick reads both, does one bounded step, appends one factual line, and commits. This keeps the prompt stable while the queue moves, gives the human one file to read in the morning, and leaves an auditable trail when a tick is wrong. Worked shape: [`references/supervisor-queue-pattern.md`](references/supervisor-queue-pattern.md).
 - **Cron sessions are one-shot and are charged against
   `delegation.oneshot_max_children`.** A job that fans out an
   implementer plus a reviewer needs two children; the default ceiling of

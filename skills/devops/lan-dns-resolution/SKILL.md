@@ -34,7 +34,7 @@ into one message, and the fix for each is in a different place.
 ## Step 1 - Query every resolver in the chain, side by side
 
 ```sh
-for r in 192.168.178.1 1.1.1.1 8.8.8.8 9.9.9.9; do
+for r in 192.0.2.1 1.1.1.1 8.8.8.8 9.9.9.9; do
   for h in <name> <name2>; do
     printf "%-30s A: %-16s AAAA: %s\n" "$h" \
       "$(dig +short A    "$h" @"$r" | tr '\n' ' ')" \

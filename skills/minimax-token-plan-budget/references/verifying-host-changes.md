@@ -104,7 +104,7 @@ Subagent and hook shells drift to a default committer identity. Set it
 explicitly before committing and read it back:
 
 ```bash
-git config user.name "the user" && git config user.email "you@example.com"
+git config user.name "the user the user" && git config user.email "you@example.com"
 git log --pretty=format:'%h %an <%ae> %s' -1
 ```
 

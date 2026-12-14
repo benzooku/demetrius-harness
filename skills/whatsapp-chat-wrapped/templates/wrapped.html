@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<!--
+  Wrapped page skeleton. Fill in the numbers from analyze_chat.py output.
+  Keep this visual system across chats: only the accent colours and the data change.
+  Notes under each section are short factual observations, never caveats about the export.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wrapped: You &amp; NAME</title>
+<style>
+  :root {
+    --bg: #0b0d10; --card: #14181d; --line: #232a32;
+    --ink: #e8ecf1; --dim: #8b96a5; --you: #3ecf8e; --them: #5aa9ff;
+    --them-dim: #2f6cb0;
+    --hot: #ffd166;
+  }
+  /* Swap --them and --them-dim together, nothing else. The hour heatmap reads --them at
+     runtime, so a hardcoded colour there would stay stale after an accent change. */
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.09em;
+    color: var(--dim); margin: 34px 0 12px; font-weight: 600; }
+  .sub { color: var(--dim); margin: 0 0 26px; }
+  .grid { display: grid; gap: 12px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 720px) { .g4 { grid-template-columns: repeat(2,1fr); }
+    .g3, .g2 { grid-template-columns: 1fr; } h1 { font-size: 27px; } }
+  .card { background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px 18px; }
+  .big { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+  .lbl { color: var(--dim); font-size: 12.5px; margin-top: 4px; }
+  .note { color: var(--dim); font-size: 12.5px; margin-top: 10px; }
+  .you { color: var(--you); } .them { color: var(--them); } .hot { color: var(--hot); }
+
+  .bar { display: flex; height: 30px; border-radius: 8px; overflow: hidden; margin: 6px 0 8px; }
+  .bar > div { display: flex; align-items: center; padding: 0 10px;
+    font-size: 12.5px; font-weight: 600; color: #0b0d10; white-space: nowrap; }
+  .bar .y { background: var(--you); } .bar .t { background: var(--them); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--dim); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: 0; }
+
+  .emo { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: #1b2027; border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 11px 5px 9px; display: flex; align-items: center; gap: 7px; font-size: 14px; }
+  .chip b { font-variant-numeric: tabular-nums; color: var(--dim); font-weight: 600; font-size: 12.5px; }
+  .chip.top { border-color: var(--hot); background: #2a2415; }
+
+  /* padding-top gives the tallest bar's value label room inside the card */
+  .months { display: flex; align-items: flex-end; gap: 5px; height: 170px; margin-top: 24px; }
+  .mcol { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+    align-items: center; gap: 6px; }
+  .mbar { width: 100%; background: linear-gradient(180deg, var(--them), var(--them-dim));
+    border-radius: 5px 5px 0 0; min-height: 3px; }
+  .mval { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .mlab { font-size: 11px; color: var(--dim); }
+
+  .hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 8px; }
+  .hcell { height: 34px; border-radius: 4px; background: #1b2027; }
+  .hrow { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin-top: 4px;
+    font-size: 10.5px; color: var(--dim); text-align: center; }
+
+  .quote { font-size: 15px; line-height: 1.55; }
+  .quote .meta { color: var(--dim); font-size: 12.5px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>You &amp; NAME: Wrapped</h1>
+  <p class="sub">START to END &middot; N days &middot; WhatsApp export</p>
+
+  <div class="grid g4">
+    <div class="card"><div class="big">MSGS</div><div class="lbl">messages</div></div>
+    <div class="card"><div class="big">WORDS</div><div class="lbl">words written</div></div>
+    <div class="card"><div class="big">EMOJI</div><div class="lbl">emoji uses</div></div>
+    <div class="card"><div class="big">N<span style="font-size:16px;color:var(--dim)">/day</span></div><div class="lbl">avg, calendar days</div></div>
+  </div>
+
+  <h2>Who talks more</h2>
+  <div class="card">
+    <div class="bar">
+      <div class="t" style="width:57%">NAME 57%</div>
+      <div class="y" style="width:43%">You 43%</div>
+    </div>
+    <table>
+      <tr><th></th><th class="them">NAME</th><th class="you">You</th></tr>
+      <tr><td>Messages</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Words</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Words per message</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Distinct words</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Emoji</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Questions asked</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Started a conversation</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Median reply time</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Replies under 5 min</td><td class="n them">0%</td><td class="n you">0%</td></tr>
+      <tr><td>Longest run of own messages</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>3+ messages in a row</td><td class="n them">0</td><td class="n you">0</td></tr>
+      <tr><td>Links shared</td><td class="n them">0</td><td class="n you">0</td></tr>
+    </table>
+    <p class="note">If a third sender exists, exclude it here and say so, so the rows reconcile with the headline total.</p>
+  </div>
+
+  <h2>The n-word counter</h2>
+  <div class="card">
+    <div class="grid g3" style="margin-bottom:14px">
+      <div><div class="big">0</div><div class="lbl">total uses</div></div>
+      <div><div class="big them">0</div><div class="lbl">from NAME</div></div>
+      <div><div class="big you">0</div><div class="lbl">from you</div></div>
+    </div>
+    <table>
+      <tr><th>Variant</th><th class="n">Count</th><th>Note</th></tr>
+      <tr><td>variant</td><td class="n">0</td><td>who said it</td></tr>
+    </table>
+    <p class="note">Include first use, most recent use and the peak day.</p>
+  </div>
+
+  <h2>Emoji</h2>
+  <div class="card">
+    <div class="emo">
+      <span class="chip top">😭 <b>0</b></span>
+      <span class="chip">😔 <b>0</b></span>
+    </div>
+    <p class="note">Distinct count, plus who owns which emoji.</p>
+  </div>
+
+  <h2>Media</h2>
+  <div class="grid g4">
+    <div class="card"><div class="big">0</div><div class="lbl">stickers</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">images</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">videos</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">calls</div></div>
+  </div>
+
+  <h2>When you talk</h2>
+  <div class="card">
+    <div class="months">
+      <div class="mcol"><span class="mval">0</span><div class="mbar" style="height:2px"></div><span class="mlab">Jan</span></div>
+    </div>
+    <p class="note">Mark a partial final month with an asterisk and explain it.</p>
+  </div>
+
+  <div class="grid g2" style="margin-top:12px">
+    <div class="card">
+      <div class="lbl" style="margin:0 0 8px">Messages by hour of day</div>
+      <div class="hours" id="hours"></div>
+      <div class="hrow"><span>0</span><span></span><span></span><span></span><span></span><span></span><span>6</span><span></span><span></span><span></span><span></span><span></span><span>12</span><span></span><span></span><span></span><span></span><span></span><span>18</span><span></span><span></span><span></span><span></span><span></span><span>23</span></div>
+      <p class="note">Peak hour and the late-night count.</p>
+    </div>
+    <div class="card">
+      <div class="lbl" style="margin:0 0 8px">Messages by weekday</div>
+      <table>
+        <tr><td>Monday</td><td class="n">0</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2>Records</h2>
+  <div class="grid g3">
+    <div class="card"><div class="big">0</div><div class="lbl">most messages in one day</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">longest single conversation</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">day streak of writing daily</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">separate conversations</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">median conversation length</div></div>
+    <div class="card"><div class="big">0</div><div class="lbl">days with messages</div></div>
+  </div>
+
+  <h2>The quiet stretches</h2>
+  <div class="card">
+    <table>
+      <tr><th>Gap</th><th>From</th><th>To</th></tr>
+      <tr><td class="hot">0 days</td><td>date</td><td>date</td></tr>
+    </table>
+  </div>
+
+  <h2>What you actually say</h2>
+  <div class="grid g2">
+    <div class="card">
+      <div class="lbl" style="margin:0 0 8px">Their most used words</div>
+      <div class="emo"><span class="chip">word <b>0</b></span></div>
+    </div>
+    <div class="card">
+      <div class="lbl" style="margin:0 0 8px">Your most used words</div>
+      <div class="emo"><span class="chip">word <b>0</b></span></div>
+    </div>
+  </div>
+
+  <h2>Links</h2>
+  <div class="card">
+    <table>
+      <tr><td>domain</td><td class="n">0</td></tr>
+    </table>
+  </div>
+
+  <h2>Longest messages</h2>
+  <div class="grid g2">
+    <div class="card quote">
+      <div class="meta them">NAME &middot; date</div>
+      "quoted opening of the message…"
+    </div>
+    <div class="card quote">
+      <div class="meta you">You &middot; date</div>
+      "quoted opening of the message…"
+    </div>
+  </div>
+
+</div>
+
+<script>
+// 24 hourly counts from stats.json by_hour
+const hours = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+const max = Math.max(...hours);
+const el = document.getElementById('hours');
+// Read the accent from CSS so swapping --them recolours the heatmap too.
+const accent = getComputedStyle(document.documentElement)
+  .getPropertyValue('--them').trim().replace('#', '');
+const rgb = accent.length === 6
+  ? [0, 2, 4].map(i => parseInt(accent.slice(i, i + 2), 16))
+  : [90, 169, 255];
+hours.forEach(v => {
+  const d = document.createElement('div');
+  d.className = 'hcell';
+  d.style.background = `rgba(${rgb.join(', ')}, ${(0.12 + 0.88 * (v / max)).toFixed(2)})`;
+  d.title = v + ' messages';
+  el.appendChild(d);
+});
+</script>
+</body>
+</html>

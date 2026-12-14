@@ -1,6 +1,6 @@
 ---
 name: nixos-project-dev-env
-description: "Stand up a project dev env on the NixOS ThinkPad."
+description: "Stand up a project dev env on the NixOS <laptop>."
 version: 1.0.0
 author: Hermes Agent
 license: MIT
@@ -9,7 +9,7 @@ metadata:
     tags: [nixos, dev-env, postgres, elixir, playwright, thinkpad, e2e]
 ---
 
-# Standing up a project dev env on the NixOS ThinkPad
+# Standing up a project dev env on the NixOS <laptop>
 
 Class of work: take a project's own setup document (DEVELOPING.md,
 INSTALL.md, README), diff it against what the host actually has, close
@@ -17,11 +17,11 @@ the gap declaratively in the Nix flake, then **prove** the environment
 works end to end.
 
 Trigger this skill when the request is to set up, provision, repair, or
-verify a development environment on the ThinkPad — Postgres, the
+verify a development environment on the <laptop> — Postgres, the
 Elixir/Erlang toolchain, assets, a Playwright browser, "make the app
 run locally", or "does this box still work".
 
-The host is `t480s`, reached over SSH (`ben@<tailnet-ip>`). Its flake
+The host is `<host>`, reached over SSH (`ben@<tailnet-ip>`). Its flake
 lives at `~/nixos` (a git repo, branch `master`); deploy with:
 
 ```bash

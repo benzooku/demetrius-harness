@@ -6,8 +6,8 @@ Two independent updaters, both driven by **system cron** (not Hermes cron), both
 into `~/docker/tools/`:
 
 ```
-~/docker/tools/duckdns/update.sh   -> mauserver.duckdns.org
-~/docker/tools/dynv6/update.sh     -> leetjelly.dns.army
+~/docker/tools/duckdns/update.sh   -> <host>.duckdns.org
+~/docker/tools/dynv6/update.sh     -> <host>.dns.army
 ```
 
 Each appends one line per run to its own log (`duckdns.log`, `dynv6.log`). The log line

@@ -1,0 +1,169 @@
+From 5ddbc08e1d27a1e02a74e2b223670d14c5878623 Mon Sep 17 00:00:00 2001
+From: Your Name <you@example.com>
+Date: Mon, 14 Dec 2026 22:31:12 +0100
+Subject: [PATCH] fix(minimax): M3.1, M4 and DeepSeek-Flash take the adaptive
+ thinking contract
+
+v1.0.4 dropped the gate entirely, so all three fell through to the legacy
+budget_tokens shape MiniMax accepts and ignores: /reasoning was a dead knob on the
+session model and on every subagent, with no error anywhere.
+
+Re-added in the current module shape: the gate lives in agent/anthropic_endpoints.py,
+_supports_adaptive_thinking covers the family, and an explicit off asks for the floor
+instead of sending nothing, because M3.1 and M4 run at max when effort is omitted and
+400 on thinking: disabled. M3 and M2.x keep manual thinking.
+
+Measured 2026-12-14 on api.minimax.io/anthropic: adaptive + output_config.effort
+returns 200 with thinking; budget_tokens is flat (725/702/758 thinking tokens at
+200/2000/16000); effort separates (low 390/456 vs max 788/845).
+
+Assisted by an AI assistant.
+---
+ agent/anthropic_adapter.py           | 15 +++++--
+ agent/anthropic_endpoints.py         | 18 +++++++++
+ tests/agent/test_minimax_provider.py | 60 ++++++++++++++++++++++++++++
+ 3 files changed, 90 insertions(+), 3 deletions(-)
+
+diff --git a/agent/anthropic_adapter.py b/agent/anthropic_adapter.py
+index 9f95796ff2..ccf9e0a6c1 100644
+--- a/agent/anthropic_adapter.py
++++ b/agent/anthropic_adapter.py
+@@ -22,7 +22,8 @@ from agent.anthropic_credentials import _is_oauth_token, anthropic_route_is_oaut
+ from agent.anthropic_endpoints import (
+     _base_url_needs_context_1m_beta, _is_azure_anthropic_endpoint, _is_kimi_coding_endpoint,
+     _is_minimax_anthropic_endpoint, _is_nous_portal_endpoint, _is_opencode_endpoint,
+-    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _normalize_base_url_text,
++    _is_third_party_anthropic_endpoint, _model_name_is_kimi_family, _model_name_is_minimax_adaptive,
++    _normalize_base_url_text,
+     _requires_bearer_auth,
+ )
+ from agent.anthropic_message_convert import (
+@@ -175,8 +176,9 @@ def _resolve_anthropic_messages_max_tokens(requested, model: str, context_length
+ def _supports_adaptive_thinking(model: str) -> bool:
+     """True for Claude models using adaptive thinking (4.6+): unknown Claude models default to
+     adaptive, the explicit legacy list stays manual, and non-Claude models return False — except
+-    Kimi/Moonshot, whose Anthropic-compatible endpoints implement the adaptive contract."""
+-    return _model_name_is_kimi_family(model) or (
++    Kimi/Moonshot and the MiniMax adaptive family (M3.1, M4 and the MiniMax-hosted
++    DeepSeek-Flash), whose Anthropic-compatible endpoints implement the adaptive contract."""
++    return _model_name_is_kimi_family(model) or _model_name_is_minimax_adaptive(model) or (
+         _is_claude_model(model) and not _model_matches(model, _LEGACY_MANUAL_THINKING_CLAUDE_SUBSTRINGS)
+     )
+ 
+@@ -738,6 +740,13 @@ def _thinking_kwargs(reasoning_config: dict[str, Any], model: str, effective_max
+     manual-only compat endpoints (MiniMax) get budget_tokens. Haiku through 4.5 gets none. On
+     4.7+ ``thinking.display`` defaults to "omitted", hiding the reasoning Hermes shows in its CLI,
+     so "summarized" is requested to keep the activity feed populated."""
++    if _model_name_is_minimax_adaptive(model) and (
++        reasoning_config.get("enabled") is False
++        or str(reasoning_config.get("effort", "")).strip().lower() in {"none", "off", "disabled"}
++    ):
++        # M3.1 and M4 cannot stop thinking (400 on disabled) and run at max when effort is
++        # omitted, so an explicit off must ask for the floor instead of sending nothing.
++        return {"thinking": {"type": "adaptive", "display": "summarized"}, "output_config": {"effort": "low"}}
+     if reasoning_config.get("enabled") is False:
+         # Adaptive models think by DEFAULT, so omitting the parameter is not a disable — the user
+         # silently keeps paying. Mandatory-thinking models 400 on the disable, so they keep the
+diff --git a/agent/anthropic_endpoints.py b/agent/anthropic_endpoints.py
+index d8a7152f3e..2b844bfd38 100644
+--- a/agent/anthropic_endpoints.py
++++ b/agent/anthropic_endpoints.py
+@@ -60,6 +60,24 @@ def _model_name_is_kimi_family(model: str | None) -> bool:
+     return bool(m) and (m in _KIMI_FAMILY_EXACT_SLUGS or m.startswith(_KIMI_FAMILY_MODEL_PREFIXES))
+ 
+ 
++# MiniMax models whose Anthropic-compatible API implements the adaptive-thinking contract:
++# ``output_config.effort`` in low/medium/high/xhigh/max and thinking that cannot be disabled
++# (``thinking: {"type": "disabled"}`` -> HTTP 400 "requires adaptive thinking"). Documented for
++# MiniMax-M3.1-Flash and M4 (platform.minimax.io/docs/guides/text-models-matrix); M3/M2.x keep
++# budget_tokens. ``DeepSeek-Flash`` is the third-party model MiniMax hosts on the same platform:
++# measured 2026-12-14, adaptive + effort returns 200 with thinking while the legacy budget_tokens
++# shape is flat (725/702/758 thinking tokens at 200/2000/16000). Unlike M3.1/M4 it CAN disable
++# thinking, so an explicit off lands on effort=low here rather than truly off.
++_MINIMAX_ADAPTIVE_MODEL_PREFIXES = ("minimax-m3.1", "minimax-m3-1", "minimax-m4", "deepseek-flash")
++
++
++def _model_name_is_minimax_adaptive(model: str | None) -> bool:
++    if not isinstance(model, str):
++        return False
++    m = model.strip().lower().rsplit("/", 1)[-1]  # ``minimax/MiniMax-M3.1-...`` -> ``minimax-m3.1-...``
++    return any(m == prefix or m.startswith(prefix + "-") for prefix in _MINIMAX_ADAPTIVE_MODEL_PREFIXES)
++
++
+ def _is_kimi_family_endpoint(base_url: str | None, model: str | None = None) -> bool:
+     """Any Kimi / Moonshot Anthropic-Messages endpoint: the /coding endpoint, any api.kimi.com /
+     moonshot.ai / moonshot.cn host, or any endpoint (e.g. a private gateway) whose *model* is in
+diff --git a/tests/agent/test_minimax_provider.py b/tests/agent/test_minimax_provider.py
+index a2cc480c02..bfa0cf8c5e 100644
+--- a/tests/agent/test_minimax_provider.py
++++ b/tests/agent/test_minimax_provider.py
+@@ -56,6 +56,66 @@ class TestMinimaxThinkingSupport:
+         assert "output_config" not in kwargs
+ 
+ 
++class TestMinimaxAdaptiveEffortContract:
++    """MiniMax-M3.1-Flash, M4 and the MiniMax-hosted DeepSeek-Flash speak the adaptive contract:
++    ``output_config.effort`` in low/medium/high/xhigh/max, with thinking that M3.1/M4 cannot
++    disable (400 on ``thinking: disabled``). The legacy budget_tokens shape is accepted and
++    silently ignored, so without the gate /reasoning is a dead knob with no error anywhere.
++    Measured 2026-12-14 against api.minimax.io/anthropic.
++    """
++
++    ADAPTIVE = ("MiniMax-M3.1-Flash", "minimax/MiniMax-M3.1-Flash", "MiniMax-M3.1-Flash-Preview",
++                "MiniMax-M4", "minimax/MiniMax-M4", "DeepSeek-Flash", "minimax/DeepSeek-Flash")
++
++    def _kwargs(self, model, reasoning_config):
++        from agent.anthropic_adapter import build_anthropic_kwargs
++        return build_anthropic_kwargs(
++            model=model,
++            messages=[{"role": "user", "content": "hello"}],
++            tools=None,
++            max_tokens=4096,
++            reasoning_config=reasoning_config,
++            base_url="https://api.minimax.io/anthropic",
++        )
++
++    def test_gate_matches_the_adaptive_family_and_not_lookalikes(self):
++        from agent.anthropic_endpoints import _model_name_is_minimax_adaptive
++        for m in self.ADAPTIVE + ("MiniMax-M3-1", "vendor/DeepSeek-Flash-20261214"):
++            assert _model_name_is_minimax_adaptive(m) is True, m
++        for m in ("MiniMax-M3", "MiniMax-M2.7", "MiniMax-M40", "minimax-m4x", "DeepSeek-Flashx",
++                  "DeepSeek-V3.2", "not-deepseek-flash", "", None):
++            assert _model_name_is_minimax_adaptive(m) is False, m
++
++    def test_requested_effort_is_sent(self):
++        for model in self.ADAPTIVE:
++            for effort in ("low", "medium", "high", "xhigh", "max"):
++                kwargs = self._kwargs(model, {"enabled": True, "effort": effort})
++                assert kwargs["output_config"] == {"effort": effort}, (model, effort)
++                assert kwargs["thinking"]["type"] == "adaptive", model
++                assert "budget_tokens" not in kwargs["thinking"], model
++
++    def test_explicit_off_asks_for_the_floor(self):
++        for model in self.ADAPTIVE:
++            for config in ({"enabled": False}, {"enabled": False, "effort": "high"},
++                           {"effort": "none"}, {"enabled": True, "effort": "minimal"}):
++                kwargs = self._kwargs(model, config)
++                assert kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}, (model, config)
++                assert kwargs["output_config"] == {"effort": "low"}, (model, config)
++
++    def test_unset_keeps_the_server_default(self):
++        for model in self.ADAPTIVE:
++            for config in (None, {}):
++                kwargs = self._kwargs(model, config)
++                assert "thinking" not in kwargs, (model, config)
++                assert "output_config" not in kwargs, (model, config)
++
++    def test_m3_and_m2_keep_manual_thinking(self):
++        for model in ("MiniMax-M3", "MiniMax-M2.7"):
++            kwargs = self._kwargs(model, {"enabled": True, "effort": "low"})
++            assert kwargs["thinking"]["type"] == "enabled", model
++            assert "output_config" not in kwargs, model
++
++
+ 
+ 
+ 
+-- 
+2.47.3
+

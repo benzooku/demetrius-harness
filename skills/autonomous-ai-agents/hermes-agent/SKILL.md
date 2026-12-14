@@ -108,6 +108,7 @@ Profiles use `~/.hermes/profiles/<name>/` with the same layout. When a profile i
 | Pet mascots — install, select, scale, diagnose | `references/petdex.md` |
 | Windows-specific issues (keybinds, WinError 10106, BOM) | `references/windows-quirks.md` |
 | Debugging: voice, tools missing, gateway, aux models | `references/troubleshooting.md` |
+| Gateway/dashboard service scope; "`hermes update` cannot restart my services" | `references/service-scope-and-privilege.md` |
 | Calling a cookie-gated dashboard API (e.g. forcing a plugin rescan in the dashboard process) | `references/dashboard-session-token.md` |
 | Inspecting or steering a RUNNING session you did not start (desktop/TUI/gateway), including a session spinning in a research loop | `references/session-control.md` |
 | Contributing code: adding tools, slash commands, tests | `references/contributor-guide.md` |
@@ -121,6 +122,10 @@ need more than their docs page. For everything else Hermes ships, fetch
 `llms.txt` and it maps the question to the page that answers it.
 
 Two theming rules that hold even without loading the reference: **you apply skins yourself** (`hermes config set display.skin <name>` — every surface repaints live within ~a second; don't tell the user to run `/skin`), and **to tweak one color, edit the ACTIVE skin** (`hermes skin set <key> <hex>`) — never fork `default`, which drops the palette and resets the background.
+
+Two distribution rules that hold even without loading `references/profile-distributions.md`: **do not ship `cron/`** — scheduled jobs carry channel ids, delivery targets, toolset allowlists and pause history, all per-machine state, and this user does not want them in the repo. **Check a remote's visibility and scan the tracked tree for identity and personal data before the first push**, because a public repo's history keeps every earlier commit and a scrub of the working tree does not clean it.
+
+A third, learned from shipping one: **the scrub rules live in a gitignored policy file beside the sync script, not in the repo and not in the script.** A distribution carries identity tokens, addresses, host-scoped skills, rename maps and config keys that must not ship; putting them in the repo puts the real values in the thing that travels, and putting them in the script makes the script rewrite itself mid-run. Ship a placeholder example of the policy's SHAPE and keep the real one out of git. When the user sets the scope for a sync, ask which of the borderline decisions are theirs to make — a host inventory, a gateway route, a people list — and default to dropping each one, because dropping is reversible in a single policy rule and shipping is not.
 
 ## Spawning Additional Hermes Instances
 
@@ -202,7 +207,9 @@ terminal(command="tmux new-session -d -s resumed 'hermes --resume 20260225_14305
 - **For scheduled tasks**, use the `cronjob` tool instead of spawning — handles delivery and retry
 - **"delegate_task is capped at N" reports** — see `references/delegate-task-concurrency-diagnosis.md`. Three real cap paths in Hermes; if none fired, the model is self-limiting and rationalising it as "the runtime caps."
 - **"What is my compression threshold / when does compaction fire?"** — see `references/configuration.md` → "Context compression trigger". `threshold` is a window fraction, `threshold_tokens` is a ceiling on top of it; compute the real number instead of reading the raw config. `scripts/compression-trigger.py` does it from the live config — run it with `HERMES_HOME` exported for the active profile, or it reads the default profile's config.
-- **"Can $external_app use my Nous Portal subscription / OAuth?"** — see `references/portal-auth-for-third-party-apps.md`. Walk the user through three layers (plugin-vs-app, what Portal actually exposes, local-broker-proxy option).
+- **"Can $external_app use my Nous Portal subscription / OAuth?"** — see `references/portal-auth-for-third-party-apps.md`. Walk the user through three layers (plugin-vs-app, what Portal exposes, local-broker-proxy option).
+- **"Is my distribution repo out of sync with the live profile, and what actually changed?"** — run `scripts/distribution-drift.py PROFILE_DIR REPO_DIR` first. It sorts every file into identical / scrub-equal / real-drift / only-in-profile / only-in-repo in one pass, so you review the real drift instead of hundreds of identity-scrub diffs. See `references/profile-distributions.md` for the full sync procedure.
+- **"Which toolsets does this candidate config.yaml actually enable?"** — run `scripts/distribution-toolset-check.py CONFIG.yaml --drop platform_toolsets`. It resolves the set with Hermes' own `_get_platform_tools`, so the answer is measured rather than inferred. The config blocks interact: dropping `platform_toolsets` without the matching `known_plugin_toolsets.<platform>` entries switches a plugin toolset OFF with no error at install time. Use the core checkout's venv python, not the system python.
 
 ## Surfaces (quick orientation)
 

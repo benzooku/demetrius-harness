@@ -75,7 +75,7 @@ than Brave-free. It would be a downgrade, not an upgrade. Keep deferring.
 
 ## Smaller open items
 
-- `t480s-eduroam-backstop` cron job is disabled with no `paused_reason`.
+- `<host>-eduroam-backstop` cron job is disabled with no `paused_reason`.
   Resume or retire it deliberately.
 - Three orphan audit IDs (`8866a7156299`, `6044434eb761`, `619afe4eedb5`)
   have usage rows but no live job — 9.5 M tokens unattributable.

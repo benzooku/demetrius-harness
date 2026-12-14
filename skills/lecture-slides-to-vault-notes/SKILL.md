@@ -163,6 +163,53 @@ assignment.
 source of truth. Confirm the remote file count matches and spot-check bytes,
 not just names.
 
+## Rewriting an existing pack that failed the quality bar
+
+When the user says the notes themselves are the problem ("die sind alle eher
+schlecht, zu kompliziert und ohne direkte einfache Beispiele"), a full rewrite
+is the task, not a patch of individual notes. The source material exists; the
+defect is the register.
+
+Full procedure: **`references/pack-rewrite.md`**. Read it before starting. The
+rules that must never be skipped:
+
+- **Back up first.** The KIT vault is not under version control, so an overwrite
+  has no undo: `cp -a <pack> ~/backups/<pack>-<date>`, then confirm the count.
+- **The script PDF is the truth, the old note is material.** Rewriting from the
+  old note reproduces its register, which is the defect being fixed.
+- **The style contract goes in a file, not in each prompt**, and it is enforced
+  by `scripts/note_contract_check.py`, not by reading. A writer subagent cannot
+  see its own register. **Use that script for `01 Themen/`; do not hand-roll a
+  second checker for topic notes** — it is already parameterised for section
+  lists, forbidden old headings, the formula-free plain-language section, example
+  and bullet counts, sentence length and dead wikilinks.
+- **`00 Übersichten/` is a second document class with its own contract and its
+  own checker.** The topic checker will fail every overview file for the wrong
+  reason, and a single line window cannot cover a formula sheet and an index.
+  See `references/overview-documents.md` for the per-type defects, the checks and
+  the dispatch order.
+- **Pilot on notes from different chapters, then read the output** before
+  fanning out. A contract flaw found after the pack is rewritten costs the pack.
+- **A wave that reports `failed` may still have written its files.** Inventory
+  the target notes before re-dispatching anything; see
+  `references/pack-rewrite.md` step 7.
+- **Inventory the old pack's metadata fields before fixing the preserve-list.**
+  A contract written from sample notes misses a field that exists in only a few
+  notes, every writer then deletes it silently, and the checker passes because it
+  only knows the fields the contract names. Count the field labels across the
+  whole pack and add each one as "copy when present, never invent"; see
+  `references/pack-rewrite.md` step 3.
+- **Diff preserved lines against the backup after any restore-patch.** A fuzzy
+  patch that cannot match its anchor exactly overwrites the neighbouring preserved
+  line. Read the exact line first, then compare the lines themselves, not just
+  the field count.
+- **Audit the finished pack for content loss against the backup, not only for
+  contract violations.** Both checkers pass on a note that dropped a paragraph,
+  because they only know the rules the contract names. Compare the numbered
+  script statements the old notes cited against the new ones, spot-check whether
+  the statement or only the citation is gone, and report the real losses by name;
+  see `references/pack-rewrite.md` step 10.
+
 ## Pitfalls
 
 - **Reading a *number* off a slide as a plain digit string when it is a subscripted base.** A slide title `Horner: 11110 nach Basis 7` is really `111₁₀ nach Basis 7` — the PDF text layer flattens the subscript into the digit run, and `11110` is a 5-digit number that does not exist in the slide. Always re-read the *slide's own arithmetic* to decide: `111 % 7 = 6` with `111 / 7 = 15` proves the operand is the 3-digit number `111`, so the title must mean `111₁₀`.
@@ -219,6 +266,18 @@ not just names.
   block (with the proper source attribution) instead of adding a second copy.
 - **Presenting a formal definition with no way to run it.** See the quality
   bar above. This is the complaint that triggers the rework request.
+- **A contract that says "preserve this part word-for-word" while banning a
+  pattern that part contains.** The preserve-list (frontmatter, `Siehe auch`,
+  backlink) and the global banned-pattern list collide whenever the old note
+  used a banned character as a separator. Writer subagents then either break the
+  preservation rule or the ban, and different children resolve it differently.
+  **State the precedence in the contract up front**: the ban wins, and the
+  affected preserve-part gets a replacement separator. Do not wait for a
+  subagent to report the contradiction.
+- **Treating the old note as the template in a rewrite.** The old note is
+  material; the source PDF is the truth. Rewriting from the old note reproduces
+  its register, which is the defect being fixed. Read the cited PDF pages and
+  write the definition in own words.
 - **Asserting a claim you have not checked.** In a language-theory pack the
   claims are of the form "$L(R_1) = L(R_2)$" and they are *checkable by
   brute force*. A wrong one reads perfectly and teaches a wrong thing.
@@ -332,6 +391,10 @@ not just names.
 
 - **`references/math-claim-verification.md`** — how to brute-force-check
   language/algebra claims in an explanatory note, with a reusable evaluator.
+- **`references/overview-documents.md`** — the `00 Übersichten/` document class
+  (chapter overviews, formula sheet, glossary, exam topics): the defect per type,
+  the rules that differ from the topic contract, what an overview checker has to
+  verify, and why the overviews are rewritten after the topic notes.
 - **`scripts/check_pack.py`** — structural audit: LaTeX balance, wikilink
   resolution, per-note section counts.
 - **`scripts/katex_check.js`** — renders every `$…$` and `$$…$$` span with
@@ -343,3 +406,8 @@ not just names.
   truth table instead of reading it.
 - **`scripts/regex_lang.py`** — evaluator for the regular-expression algebra
   (union, concat, star, epsilon, empty set), used to check claimed equalities.
+- **`scripts/note_contract_check.py`** — audits rewritten notes against a style
+  contract: section presence and order, formulas in the plain-language section,
+  example and bullet counts, sentence length, em dashes, banned phrases, dead
+  wikilinks, line-count window. Pass the required section headings and the vault
+  root; see the header of the script for the call.

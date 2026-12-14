@@ -1,4 +1,4 @@
-# Java toolchain on the t480s
+# Java toolchain on the <host>
 
 JDK 25, Maven, JDTLS and checkstyle, all wired for a Maven workflow.
 

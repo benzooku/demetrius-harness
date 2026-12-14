@@ -173,9 +173,9 @@ Steps for a genuinely separate memory:
 # 1. Create the workspace + its peers on the Honcho server.
 curl -X POST http://localhost:8000/v3/workspaces -H 'Content-Type: application/json' -d '{"id":"<name>"}'
 curl -X POST http://localhost:8000/v3/workspaces/<name>/peers -H 'Content-Type: application/json' -d '{"id":"<name>"}'
-curl -X POST http://localhost:8000/v3/workspaces/<name>/peers -H 'Content-Type: application/json' -d '{"id":"the user--Big-B"}'
-# Peer ids must match ^[a-zA-Z0-9_-]+$. "the user, the user" -> "the user--Big-B" (the
-# plugin sanitizes peerName at use time, so "the user, the user" in honcho.json is fine).
+curl -X POST http://localhost:8000/v3/workspaces/<name>/peers -H 'Content-Type: application/json' -d '{"id":"First--Last"}'
+# Peer ids must match ^[a-zA-Z0-9_-]+$. "First Last" -> "First--Last" (the
+# plugin sanitizes peerName at use time, so "First Last" in honcho.json is fine).
 
 # 2. Point the profile's honcho.json at the new workspace + its own aiPeer.
 #    ALSO fix the source profile's honcho.json: the clone left a <name> host

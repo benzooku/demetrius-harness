@@ -3,7 +3,7 @@ name: music-scrobbling-services
 description: "Compare, export, and migrate scrobbling history."
 version: 0.1.0
 platforms: [linux, macos, windows]
-author: the user, Hermes Agent
+author: the user the user, Hermes Agent
 license: MIT
 metadata:
   hermes:

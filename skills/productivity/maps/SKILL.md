@@ -97,7 +97,7 @@ directions from the search point), and promoted tags when available —
 ```bash
 python $MAPS distance "Paris" --to "Lyon"
 python $MAPS distance "New York" --to "Boston" --mode driving
-python $MAPS distance "Big the user" --to "Tower Bridge" --mode walking
+python $MAPS distance "the useren" --to "Tower Bridge" --mode walking
 ```
 
 Modes: driving (default), walking, cycling. Returns road distance, duration,

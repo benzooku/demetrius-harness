@@ -48,9 +48,11 @@ and this one for the other courses.
    "erklär mir nochmal, was ein Körper ist". Then deliver the **conceptual
    build-up** — definition, why each axiom is there, what breaks without it,
    examples and non-examples — anchored in the lecture's own definitions, and
-   land it on the exercise he is working on. The build-up is the deliverable;
-   do not hand over the sheet's solution as a byproduct, because the point of
-   the request is the structure, not the answer.
+   land it on the exercise he is working on. The build-up is the deliverable; do not hand over the sheet's solution as a byproduct, because the point of the request is the structure, not the answer. For a bare "was ist X" question, put concrete instances with numbers first and the formal definition second: an answer that opens with the abstract definition gets pushed back on, and he asks for a numeric example next anyway. A fifth mode exists: he names a
+   sheet plus a task and says he only wants his questions answered, with no
+   solutions and no approaches. Then answer exactly what he asks, one question at
+   a time, and volunteer nothing — no hint, no method, no skeleton, no "while
+   you're at it", no pointer into the solution. Still read the sheet, the Tutoriumsblatt and the notes before the first answer, and say in one or two lines what you loaded, so he knows the context is in place. This mode also covers his own drafts: grade them per rule 7, but stop at the broken step. Naming the theorem that would close the gap is the approach he asked you to withhold, so name what is wrong and let him find the tool.
 2. **One question, one answer, answer first.** His questions are narrow. Lead
    with the answer to the exact question he asked, then the single rule it
    rests on, then stop. No chapter recap, no "while you're at it" sections, and
@@ -59,7 +61,11 @@ and this one for the other courses.
    yes/no, a definition or a formula gets a few lines; "how do I do this"
    gets the procedure; "why does this work" gets the derivation. A count
    question gets the count, the counting rule, and the check, and nothing
-   else.
+   else. A "wie schreibt man das auf" / "ich weiß nur nicht wie ich das
+   aufschreiben soll" question is **notation-only**: he says the objects are
+   clear to him, so deliver the finished LaTeX block and the paper form, name
+   the index convention, and keep the mathematics out. Treat that sentence as a
+   scope limit, not as an invitation to explain the surrounding theory.
 3. **German, LaTeX, compact.** Formula-heavy, no fluff, no cheerleading.
 4. **Derive, don't just state.** When he asks where a constant or rule comes from
    ("woher kommt der bias", "kann ich das herleiten"), derive it in two or three
@@ -75,7 +81,16 @@ and this one for the other courses.
    approach, formula or count, say which part is right, name the single broken
    step, and show the wrong number it produces. He is building a method;
    substituting a fresh lecture takes the method away from him. Applies to
-   counts, bit layouts and algebra alike.
+   counts, bit layouts and algebra alike.   Same when he paraphrases a definition
+   back in his own words: confirm the clauses that hold, name the single one that
+   does not, and give the mechanism that breaks it. Restating the whole
+   definition buries the correction. A distinct case: his counterexample is
+   numerically correct but excluded by a hypothesis the sheet states. Say both
+   halves in that order — "the computation is right" first, then the clause that
+   rules the case out — and compute his instance to show it, so he sees the
+   arithmetic was never the problem. Never answer a correct-but-out-of-scope
+   instance as if the arithmetic were wrong; that sends him hunting a bug that
+   is not there.
 8. **When he pushes back hard, reset to the question.** Frustration means the
    previous answer drifted off-target or was too long. Do not defend it and do
    not re-argue the theory. Re-answer the literal question in its shortest
@@ -116,8 +131,7 @@ and this one for the other courses.
     (`02 Wochenpakete/`) and the `Semesterplan.md` inside them: they map a
     sheet's topic back to the weeks, which is faster than inferring the weeks
     from note numbering. Do not solve a task while answering this.
-
-## Procedure
+15. **"Schreib mir eine vollständige Notiz zu Blatt N" is a note-writing request, not a coaching answer.** He names a sheet plus a range of Themennoten ("erklär mir alle Teile von 20–24") and wants a file he can read for weeks. Write it as a new note beside the sheets (`Uebungsblaetter/Blatt NN - Lernnotiz.md`) and link it from `Uebungsblaetter/README.md`, so the next session finds it without searching. Shape: an entry table mapping each Aufgabe to the parts it needs, then one part per Themennote in the note's own order, each ending with a "Was Blatt NN daraus braucht" section that lands the theory on the concrete task without solving it. This is the one mode where he asks for length ("ich will die Themen verstehen") — completeness beats compactness, but the sheet's tasks stay unsolved. Illustrate every technique with **own** numbers that are not the sheet's instance, otherwise the note hands him the answer he still has to write. When a Themennote states a concept only abstractly and the sheet needs the algorithm (the script defines divisibility but never says how to divide polynomials), add the algorithm to the Lernnotiz and say the script does not carry it. Same frontmatter as the other vault notes: tags, aliases, a Kurzfassung, Skript source line, Siehe-auch links, back-link to the README. Verify harder than in chat: recompute every worked example by script *before* it goes into the file, because a note is read for weeks and a wrong intermediate teaches the wrong thing silently. **Run that verification script through the terminal tool, not `execute_code`** — the sandbox has a 300 s cap and kills its kernel when it trips, and a polynomial long division written as a data-dependent `while` loop spins forever on a coefficient that never cancels. Bound the division with a `for` over the remaining shifts, or write the script to the scratch dir and run it with `terminal`.
 
 **1. Read the worksheet properly.** `read_file` on the PDF mangles formulas and
 drops subscripts (`376_9` extracts as `3769`). Extract page by page:
@@ -193,6 +207,26 @@ folio printed on the page (PDF p. 21 carries the printed folio "17"); the
 vault's "Skript p. N" convention is the PDF index, so verify by label search
 and never by arithmetic on the offset.
 
+LaTeX-generated script PDFs encode the label words with **ligatures**, so a
+plain search for `Definition 3.3.1` returns nothing while `Deﬁnition 3.3.1`
+matches. A label scan that misses every definition is a ligature problem, not
+proof that the definition is absent. Match with a regex that accepts both
+spellings (`(?:Deﬁnition|Definition)\s+3\.3\.\d+`) and collect every labelled
+statement per page in one pass:
+
+```bash
+python3 -c "
+import pymupdf, re
+d = pymupdf.open('<skript.pdf>')
+for i, p in enumerate(d):
+    labs = sorted(set(re.findall(r'(?:Deﬁnition|Definition|Satz|Hilfssatz|Bemerkung|Beispiel|Fazit|Folgerung)\s+\d+\.\d+\.\d+', p.get_text())))
+    if labs: print(i + 1, labs)
+"
+```
+
+One such pass over a page range answers every pointer for a sheet at once,
+which is cheaper than one search per label.
+
 **5. Flag what the vault does NOT contain.** A gap the student cannot see is
 worse than a gap that is named.
 
@@ -201,6 +235,22 @@ answer you hand over must be recomputed, not eyeballed. `references/digitaltechn
 lists the exact checks per task family; the general rule is: write a throwaway
 script with `fractions.Fraction` and `struct.pack`/`unpack`, print the
 intermediates, and confirm the final value against an independent path.
+
+## When the complaint is the pack itself
+
+If the complaint is about the notes rather than about a task ("die Aufschriebe
+sind alle schlecht", "zu kompliziert", "ohne direkte einfache Beispiele"), this
+is no longer coaching. Switch to the pack-rewrite procedure in the
+`lecture-slides-to-vault-notes` skill, section "Rewriting an existing pack that
+failed the quality bar", with the depth in that skill's
+`references/pack-rewrite.md`: back up the non-versioned vault first, settle scope
+and model with him, write the style contract to a file, enforce it with the
+checker script, pilot on a spread sample. The rewrite covers `00 Übersichten/`
+as well as `01 Themen/`, and the overview files are a second document class with
+their own contract and checker, so do not stop when the topic notes are done. A
+session can walk coaching -> Lernnotiz -> full rewrite within a few turns, so
+recognise the switch late rather than answering the rewrite request as a
+coaching question.
 
 ## Pitfalls
 
@@ -292,6 +342,12 @@ intermediates, and confirm the final value against an independent path.
   readings in one line each and let him pick, or read the referent off the
   image he attached before answering.
 - **Citing a note you did not read.** Open it before pointing at it.
+- **Stating from memory which sheets have a Musterlösung or slide deck.** The
+  course releases them on a lag, so a cutoff remembered from an earlier sheet is
+  stale by the next one and a routing answer that says "there is no solution for
+  this sheet" is often wrong. List `Uebungsblaetter/` plus the ILIAS
+  `Musterlösungen/` and `Übungen/` folders and report the numbers you actually
+  see.
 - **Mapping an exercise to definition notes when the course's own practice file already solves it.** Search `03 Übungen/Übungen Kapitel N.md` before building a note chain; it often contains the same exercise with different numbers, and that pointer saves the user the whole task. Same for a near-identical variant in another task.
 - **Guessing a vault filename.** The KIT vault transliterates umlauts (`Verknuepfungen`, `Koerper`, `Uebungsblaetter`). List the directory and copy the spelling instead of composing the path from the displayed title.
 - **Verifying a ring identity over a field only.** A claim stated for a commutative ring (binomial theorem, polynomial identities, distributive expansions) must be brute-forced over a ring with zero divisors, because over Q or R the commutativity step is invisible and the claim can be true there and false in general. Brute-force it over several Z/nZ with a composite n (Z/4, Z/6, Z/8) via `scripts/ring_identity_check.py`.
@@ -303,6 +359,25 @@ intermediates, and confirm the final value against an independent path.
   induction, a congruence or closed-form argument is a different task, and he
   rejects it ("nein man ich muss schon mit induktion machen"). Give the variant
   inside the required method.
+- **Writing a worked example into a vault note without recomputing it.** A note
+  is re-read for weeks, so a wrong intermediate teaches the wrong thing with no
+  second look. Recompute every own example by script before it enters the file,
+  and probe it by an independent path (einsetzen vs. ausmultiplizieren, quotient
+  times divisor plus remainder vs. degree and leading coefficient).
+- **Running a throwaway verification script in the code sandbox.** `execute_code`
+  has a 300 s cap and kills the session kernel when it trips, so one
+  non-terminating loop costs five minutes and all state. Write scratch
+  verification scripts to the scratch dir and run them with the terminal tool,
+  and bound every division or elimination loop with a finite `for` over the
+  remaining shifts rather than a `while` whose exit depends on the data. A long
+  division written as `for shift in range(top - deg(den), -1, -1)` terminates by
+  construction; the same routine as a `while num[k] != 0` can spin forever on a
+  coefficient that never cancels.
+- **Solving the sheet's instance inside a Lernnotiz.** The note may carry the
+  technique and any number of own examples, but the moment its example is the
+  sheet's polynomial, system or matrix, the note has done his homework. Pick
+  different values, and keep the sheet's numbers for the "Was Blatt NN daraus
+  braucht" pointer, which names the step without performing it.
 
 ## Verification
 
@@ -324,11 +399,12 @@ intermediates, and confirm the final value against an independent path.
   routing layer, which Kapitel-2 notes carry which group concept, the
   Verknüpfungstafel toolkit (reading a table, computing one, reading off
   subgroups and generators), the solved exercises in
-  `03 Übungen/Übungen Kapitel N.md` that map onto sheet tasks, the Blatt-03,
-  Blatt-04 and Blatt-05 answers with their verified Skript page numbers, the
+  `03 Übungen/Übungen Kapitel N.md` that map onto sheet tasks, the Blatt-03 to
+  Blatt-06 material with its verified Skript page numbers, the
   LA notation quick reference (`C`, `i`, `i'`, `x̄`, `|z|`, `ω`, `w`, `N(x)`),
   the two meanings of "wohldefiniert", the from-scratch recipe for explaining a
-  definition, the induction proof template, and the known gaps.
+  definition, the recurring Ring-vs-Körper mis-models, the induction proof
+  template, and the known gaps.
 - **`scripts/ring_identity_check.py`** — brute-force checker for polynomial
   identities in Z/nZ. Use it to confirm an algebraic identity before handing
   it over: `python3 scripts/ring_identity_check.py --mod 4 6 8 --n 8`
@@ -338,6 +414,19 @@ intermediates, and confirm the final value against an independent path.
   construction and the complex-number identities of the LA sheets (norm
   multiplicativity, the unit criterion in `Z[√2]`, the conjugate identity
   `(a+bw)(a-bw) = a²−b²d`, the field inverse, the Cayley map's modulus /
-  inverse round trips / realness, and the `Q(ω)` arithmetic of Blatt 05).
+  inverse round trips / realness, the `Q(ω)` arithmetic of Blatt 05, and field
+  divisibility: every nonzero `a` divides every `b`, `0` divides only `0`).
   Run `python3 scripts/field_complex_check.py` before handing any of those
   results over; it prints PASS/FAIL per check and exits non-zero on failure.
+- **`scripts/poly_modn.py`** — polynomial arithmetic over Z/pZ (p prime) for
+  verifying own examples in a Lernnotiz: evaluation, Cauchy product, long
+  division with remainder, root enumeration, and a factorization walk that
+  returns the leading coefficient plus (root, multiplicity) pairs. Coefficients
+  are low-to-high lists. Run `python3 scripts/poly_modn.py` first: it self-tests
+  and prints PASS, and it is the cheapest way to confirm the script's own
+  division before trusting a factor table built on top of it.
+- **`scripts/kernel_check.py`** — kernel of a matrix over `Q` or `F_p` by
+  Gauss-Jordan: rank, nullity, kernel basis, kernel size when finite. Use it to
+  check any "the kernel is trivial / has `n` elements" claim and to build own
+  counterexamples for a Lernnotiz, e.g. `python3 scripts/kernel_check.py --p 2
+  "[[1,1],[1,1]]"`. Bare invocation self-tests and exits non-zero on failure.

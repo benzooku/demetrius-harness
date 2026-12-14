@@ -1,4 +1,4 @@
-# Indentation model on the t480s LazyVim setup
+# Indentation model on the <host> LazyVim setup
 
 One number, three consumers, one per-filetype exception table.
 

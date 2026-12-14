@@ -215,6 +215,12 @@ These live next to this SKILL.md. The pack audits take a pack directory.
 - `scripts/check_wikilinks.py <pack-dir>` — exits 1 if any wikilink target
   basename resolves to no note in the scanned root. The floor check. Run it
   on every pack before handing it over.
+- **Scope the audit to the common ancestor of the pack and its link targets.**
+  The script collects candidate stems only from the directories you pass, so a
+  link that points *upward* — a pack note linking to its domain index one level
+  above — reports as dead when you audit the pack folder alone, while the same
+  link passes when you audit the domain folder. Audit the domain that contains
+  the pack, not the pack alone, or you will "fix" a link that was never broken.
 - `scripts/check_pack_consistency.py <pack-dir> --forbid-term "Old Name"
   --forbid-script cjk,cyrillic` — the revision check. Finds plain-text
   mentions of an element you replaced in an earlier revision, and flags
@@ -246,6 +252,13 @@ These live next to this SKILL.md. The pack audits take a pack directory.
   name each index after its own topic (`Reisen.md`, `London-Dezember-2026.md`)
   and link the exact basename. Keep `README.md` only for the pack that
   genuinely is the vault's top index.
+- **When an existing `README.md` index has to stay named `README.md`, disambiguate
+  the link with its path instead of renaming the note.** A domain index that other
+  folders already link to cannot be renamed without breaking those links. Write
+  the path-qualified target: `→ zurück zu [[Persönliche Notizen/README]]`.
+  Obsidian resolves by basename, so the folder prefix makes the app open the right
+  file, and `check_wikilinks.py` strips the path before matching, so the audit still
+  passes. A bare `[[README]]` in the same spot is the ambiguous form above.
 - **The separator is part of the name.** A note saved as `Kung-Pao-Chicken.md` is NOT reachable via `[[Kung Pao Chicken]]` — that renders as a live-looking link to nothing. Packs drift this way when notes are authored with spaces and filenames end up hyphenated (or vice versa). Pick ONE convention for a pack and make link text equal the filename byte-for-byte.
 - **Never let a pipe or a slash into a filename.** Property names scraped from
   booking sites arrive full of `|`, `/`, `:` and `*`. A `|` in a filename is

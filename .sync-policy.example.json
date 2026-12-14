@@ -1,0 +1,170 @@
+{
+  "_comment": [
+    "Copy to .sync-policy.json and fill in YOUR values, then run",
+    "scripts/sync-from-profile.sh. The real file is gitignored: the repo",
+    "must never carry a real name, handle or address.",
+    "Each replacement is [pattern, replacement, mode]; mode is 'literal'",
+    "or 'word' (regex word boundary). Longer patterns win."
+  ],
+  "replacements": [
+    [
+      "YOUR_NICKNAME (YOUR_FULL_NAME)",
+      "the user",
+      "literal"
+    ],
+    [
+      "YOUR_FULL_NAME <you@example.com>",
+      "Your Name <you@example.com>",
+      "literal"
+    ],
+    [
+      "\"YOUR_NAME, YOUR_NICKNAME\"",
+      "\"First Last\"",
+      "literal"
+    ],
+    [
+      "YOUR_NAME--YOUR_NICKNAME",
+      "First--Last",
+      "literal"
+    ],
+    [
+      "YOUR_NICKNAME",
+      "the user",
+      "literal"
+    ],
+    [
+      "YOUR_NAME",
+      "the user",
+      "word"
+    ],
+    [
+      "your_namezooku@gmail.com",
+      "you@example.com",
+      "literal"
+    ],
+    [
+      "your_name.maurer06@protonmail.com",
+      "you@example.com",
+      "literal"
+    ],
+    [
+      "linkedin.com/in/your_name-maurer-9118a3321",
+      "linkedin.com/in/your-handle",
+      "literal"
+    ],
+    [
+      "/home/your_name",
+      "~",
+      "literal"
+    ],
+    [
+      "/home/your_name",
+      "~",
+      "literal"
+    ],
+    [
+      "your_name",
+      "$USER",
+      "word"
+    ],
+    [
+      "your_name/general/",
+      "$USER/general/",
+      "literal"
+    ],
+    [
+      "your_name@moment.local",
+      "user@moment.local",
+      "literal"
+    ],
+    [
+      "mauserver.duckdns.org",
+      "<host>.duckdns.org",
+      "literal"
+    ],
+    [
+      "your_namejelly.dns.army",
+      "<host>.dns.army",
+      "literal"
+    ],
+    [
+      "ujffd@kit.edu",
+      "<user>@kit.edu",
+      "literal"
+    ],
+    [
+      "192.168.178.0/24",
+      "192.0.2.0/24",
+      "literal"
+    ],
+    [
+      "192.168.178.94",
+      "192.0.2.94",
+      "literal"
+    ],
+    [
+      "192.168.178.78",
+      "192.0.2.78",
+      "literal"
+    ],
+    [
+      "192.168.178.1",
+      "192.0.2.1",
+      "literal"
+    ],
+    [
+      "100.98.67.52",
+      "198.51.100.52",
+      "literal"
+    ],
+    [
+      "your-host",
+      "<host>",
+      "literal"
+    ],
+    [
+      "your-laptop",
+      "<laptop>",
+      "literal"
+    ]
+  ],
+  "identity_tokens": [
+    "YOUR_NAME",
+    "YOUR_NICKNAME",
+    "your_name"
+  ],
+  "exclude_paths": [
+    "skills/devops/some-host-only-skill",
+    "skills/devops/some-skill/references/your-personal-notes.md"
+  ],
+  "exclude_globs": [
+    "plugins/some-plugin/*.json"
+  ],
+  "rename_paths": {
+    "skills/your-skill-name": "skills/generic-skill-name"
+  },
+  "key_facts": {
+    "drop_sections": [
+      "People"
+    ],
+    "drop_paragraphs_containing": [
+      "**your-host**"
+    ]
+  },
+  "config_remove_keys": [
+    [
+      "platform_toolsets"
+    ],
+    [
+      "known_builtin_toolsets"
+    ],
+    [
+      "known_plugin_toolsets",
+      "cli"
+    ],
+    [
+      "gateway",
+      "profile_routes"
+    ]
+  ]
+}

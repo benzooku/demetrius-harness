@@ -30,6 +30,7 @@ starting that workflow, the body below only routes.
 | Carry an ISSUE to a verified PR (full delivery loop) | `references/issue-to-pr.md` |
 | Review someone's PR: diffs, inline comments, verdict | `references/code-review.md` |
 | Clone/create/fork repos, remotes, releases | `references/repo-management.md` |
+| Remove leaked data from a pushed repo's history, or check what a public repo still serves by SHA | `references/history-rewrite.md` |
 
 Supporting assets: `scripts/gh-env.sh` + `scripts/git-credential-token.py`
 (auth helpers), `templates/` (PR bodies, bug report, feature request),
@@ -46,6 +47,9 @@ Supporting assets: `scripts/gh-env.sh` + `scripts/git-credential-token.py`
   claim merged without verifying `state,mergedAt`.
 - Read full context before writing: `gh issue view --comments` /
   `gh pr view --comments` — decisions live in threads, not titles.
+- **Commit messages carry an AI-assist credit line.** Every commit notes that
+  an AI assistant helped, without naming the assistant or the model. Full rule
+  and wording in the `responding-to-big-b` skill.
 - Sweep for duplicates before creating anything:
   `gh pr list --search` / `gh issue list --search`.
 

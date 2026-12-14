@@ -45,11 +45,53 @@ Per-invocation bypass without changing config:
 
 Note: YOLO / `approvals.mode: off` does NOT turn off secret redaction. They are independent.
 
+### Writes to agent-instruction files (the gate `approvals.mode` does NOT cover)
+
+Ordinary file writes never prompt. **One class does, always:** files that
+steer future agent behaviour. The gate lives in
+`tools/file_tools_write_guards.py` and matches two shapes, case-insensitively,
+on both the given path and its realpath:
+
+- the basenames `AGENTS.md`, `CLAUDE.md`, `SOUL.md`, `.cursorrules`, in ANY
+  directory
+- **any file whose immediate parent directory is `.hermes`** — this is the
+  one that surprises people. A project spine at `<repo>/.hermes/PROJECT.md`
+  is gated, and so is every sibling in that directory.
+
+The gate is deliberately not routed through the normal approval path: it
+asks on every single operation, has no persisted "always allow" scope, is
+NOT bypassed by `--yolo` or `approvals.mode: off`, and fails closed when no
+human channel answers. A prompt that times out returns BLOCKED and the
+runtime tells you not to retry or route around it — respect that; silence is
+not consent.
+
+**There is no per-path allowlist.** `security.protected_instruction_extra_patterns`
+takes fnmatch globs on the basename and can only ADD matches, never exempt
+one. The single lever is the boolean:
+
+```bash
+hermes config set security.protected_instruction_files false   # disable the whole gate
+```
+
+Know the trade before flipping it: turning it off also stops `AGENTS.md` /
+`CLAUDE.md` / `SOUL.md` writes from asking. The gate exists because those
+files are a prompt-injection persistence vector. On a single-user host where
+the operator is the only author of prompts, disabling it is a reasonable
+call — but say what it costs rather than flipping it silently.
+
+**Set it in the profile that does the work, not just the global config.**
+A named profile reads its own `config.yaml`; setting the key only in
+`~/.hermes/config.yaml` leaves the gate on for that profile. Verify with
+`grep -A4 '^security:' $HERMES_HOME/config.yaml` rather than assuming the
+write landed where you meant.
+
 ### "Reset permissions" / "make Hermes ask again"
 
 The user usually means: wipe the accumulated "Always allow" state — NOT yolo
-mode, and NOT a per-edit diff prompt (which doesn't exist; file writes never
-go through the approval prompt, only shell commands do). Two stores hold it:
+mode, and NOT a per-edit diff prompt. Ordinary file writes never prompt;
+the one exception is the agent-instruction gate above, which is separate
+from this state and is not cleared by resetting it. Two stores hold the
+allow state:
 
 1. Shell-command allowlist: `hermes config set command_allowlist '[]'`
 2. Shell-hook consent (only if present): `rm -f ~/.hermes/shell-hooks-allowlist.json`

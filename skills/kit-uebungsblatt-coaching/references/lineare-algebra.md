@@ -12,13 +12,14 @@ Vault pack: `~/vault/KIT Informatik BSc WS2026-27/Lineare Algebra 1/`
 | `01 Themen/NN <Titel>.md` | atomic notes, numbered, one topic each. Frontmatter carries `tags` and `aliases` |
 | `02 Wochenpakete/Woche NN - <Titel>.md` | per-week teaching package |
 | `03 Übungen/Übungen Kapitel N.md` | solved practice sets per chapter — **the most valuable file for coaching** |
-| `Uebungsblaetter/Blatt NN.pdf` | the sheets themselves; `Blatt NN - Loesung.pdf` exists for 01–04, not for the newest sheet |
-| `Uebungsblaetter/Folien/` | worked slides per sheet (`Uebung NN - Slides.pdf`, plus `Uebung NN - kommentiert.pdf` for 01, 02, 04) |
+| `Uebungsblaetter/Blatt NN.pdf` | the sheets themselves; `Blatt NN - Loesung.pdf` lags the sheets by about one number |
+| `Uebungsblaetter/Folien/` | worked slides per sheet (`Uebung NN - Slides.pdf`, plus a `Uebung NN - kommentiert.pdf` variant for some numbers) |
 
 The newest sheet usually has neither a solution nor slides. That is a fact about
-the course's release rhythm, not a gap in the sync — check the ILIAS mirror's
-`Musterlösungen/` folder before concluding a sheet is unsolvable from the
-course material.
+the course's release rhythm, not a gap in the sync — list the vault's
+`Uebungsblaetter/` and the ILIAS mirror's `Musterlösungen/` and `Übungen/`
+folders and report exactly which numbers exist, instead of asserting a cutoff
+from memory.
 
 Filenames are ASCII-transliterated: `Verknuepfungen`, `Koerper`, `Vektorraeume`, `Maechtigkeit`, `Uebungsblaetter`, `Kapitel 3 Ringe und Koerper`. Build paths with those spellings or they will not resolve.
 
@@ -30,7 +31,7 @@ no numeric Kurs-ID prefix here, unlike the other courses. Layout:
 | Path | Content |
 |---|---|
 | `Übungsblätter/Übungsblätter/ÜbungsblattNN.pdf` | the sheets (naming `ÜbungsblattNN.pdf`, no space) |
-| `Übungsblätter/Musterlösungen/ÜbungsblattNN_Lösung.pdf` | official solutions, stops at 04 |
+| `Übungsblätter/Musterlösungen/ÜbungsblattNN_Lösung.pdf` | official solutions; released with a lag of about one sheet |
 | `Übungen/ÜbungNN_Slides.pdf`, `ÜbungNN_Slides_kommentiert.pdf` | the slide decks; the `kommentiert` variant is the one to read |
 | `Tutorien/Tutoriumsblätter/TutoriumsblattNN.pdf` | one-page tutorial sheet per sheet number, running parallel to the Übungsblatt |
 | `Literatur - Vorlesungsmaterialien/LineareAlgebraInformatiker.pdf` | the script; the vault's `LineareAlgebraInformatiker-2.pdf` is the same PDF with the pages the vault cites |
@@ -76,6 +77,8 @@ mapping always goes sheet → topic → Woche:
 | units, Fermat, RSA | 08 Einheiten, Fermat, RSA |
 | fields, complex numbers, polynomial rings | 09 Koerper und Polynomringe |
 | degree, divisibility, roots | 10 Grad, Teilbarkeit, Nullstellen |
+| `Ax = b`, `L(A,b)`, homogeneous system, solution structure | 11 Lineare Gleichungssysteme |
+| matrices, matrix product, transposing | 12 Matrizen und Matrixprodukt |
 
 A sheet that mixes chapters (e.g. Blatt 05: field construction + a bijection +
 polynomial evaluation) therefore pulls in weeks from different blocks. Name the
@@ -311,6 +314,74 @@ on the sheet (e.g. the denominator of `(t-i)/(t+i)`). Guessing wrong costs a
 round trip — the user sends a screenshot and re-asks. Render the sheet region, give
 the two or three readings in one line each, and let him pick.
 
+### Kapitel-4 notation he asks about from Blatt 06 onward
+
+Same rule as the table above: one line each, no rebuilt theory. The Kapitel-3
+table does not cover these, and Blatt 06 is the first sheet where they appear.
+
+| Symbol / phrase | Meaning | Where it is fixed |
+|---|---|---|
+| Spaltenvektor | a `p×1` matrix, entries written under each other; `R^p := R^{p×1}` — not a school "arrow" | Definition 4.1.4, p. 63 |
+| `x` in `Ax = b` | the **column vector of the unknowns**, `x ∈ R^{q×1}`; the `x_j` are what you solve for, not coefficients of the matrix | Definition 4.1.1, p. 61 |
+| `a_ij` | entry of `A` in row `i`, column `j`; first index is always the row, second the column | Definition 4.1.4, p. 63 |
+| `0` on the right of `Ax = 0` | the zero **column** in `R^p`, not the scalar `0`; the equation is `p` equations at once, one per row of `A` | Definition 4.1.1, p. 61 |
+| `paarweise verschieden` | `∀ i ≠ j : a_i ≠ a_j`; the "Paar" is a pair of **indices**, so there are `C(p,2)` conditions and `i = j` is not covered | sheet wording, no Skript label |
+| `L(A,b)` | the **set** of all solutions of `Ax = b`, not their number; `L(A,0) = Kern(Φ_A)` | Definition 4.1.5, p. 64 · Hilfssatz 4.1.2, p. 62 |
+| `L(A,0) = {0}` | the solution set is the one-element set containing the zero **vector**; `{0}` is a set, `0` is a number, `#L(A,0) = 1` | Hilfssatz 4.1.2, p. 62 |
+| Zeile vs. Spalte | row `i` of `A` belongs to equation `i`; column `j` of `A` belongs to the unknown `x_j` | Bemerkung 4.1.6, p. 64 |
+
+Two questions that come with this notation and have one answer each:
+
+- *"wo soll ich die Gleichung her holen?"* — the equations are not extra
+  material, they are what `Ax = b` means. Point at Definition 4.1.1 (p. 61) for
+  the system and Beispiel 4.1.7 a) (p. 65) for "the left side of (*) is exactly
+  `A·x`", and say that one row of `A` gives one equation. Do not present it as
+  something he has to construct.
+- *"wie schreibt man eine Matrix auf?"* — round brackets, entries in a
+  `p × q` grid, `&` between entries, `\\` at a row end, outer
+  `\begin{pmatrix}…\end{pmatrix}`; on paper, drawn brackets with the entries
+  aligned in columns. The first index is the row, the second the column.
+
+### How to write a matrix whose entries are given by a formula
+
+A sheet states a row pattern and asks for the concrete matrix (Blatt 06
+Aufgabe 3a). Read the pattern into an index formula first, then instantiate:
+row `i` is `(1, a_i, …, a_i^{p-1})`, so `a_ij = a_i^{j-1}` and the leading `1`
+is `a_i^0`. The exponent in the last column is `p-1`, so for `p = 3` it is
+`a_i^2`, not `a_i`. Getting that exponent wrong is the one concrete error to
+catch before he writes the matrix down.
+
+### Kapitel 4: the mis-models that recur
+
+Same treatment as the Ring-vs-Körper list: confirm what holds, name the one
+broken step, show the value it would produce.
+
+- **"`L(A,0)` is always `{0}`, because every product in the system is zero."**
+  An equation of `Ax = 0` is a **sum** of products, not a single product, and a
+  sum can vanish without any term vanishing. Counterexample over `Q`:
+  `A = [[1,1],[1,1]]` with `x = (-1,1)` gives `Ax = 0`. The zero vector is
+  always a solution (`Φ(0) = 0`), the question is only whether there are more.
+  Whether the kernel is trivial is a property of the matrix, not automatic —
+  that is why a sheet adds a hypothesis (e.g. `a_i` pairwise distinct) before
+  asking him to prove it. Give the three-way contrast by script: identity matrix
+  → `{0}`, `[[1,1],[1,1]]` → nontrivial, zero matrix → all of `K^2`.
+- **"Product zero implies one factor zero" applied over any ring.** Even for a
+  single product this needs nullteilerfreiheit; in `Z/6Z`, `[2]·[3] = [0]`.
+- **Row/column swapped in the reading of `Ax`.** He asks for "die Gleichung der
+  ersten Spalte" and means the first row. Each equation comes from one **row** of
+  `A` times the column `x`; column `j` of `A` only says which coefficient sits in
+  front of `x_j`. Mnemonic to hand over: Zeile `i` ↔ Gleichung `i`, Spalte `j` ↔
+  Unbekannte `x_j`.
+- **"`x` has the same value in every row."** The same **vector** `x` is plugged
+  into every row, but its entries `x_1, x_2, x_3` are independent unknowns. Only
+  the coefficients change from row to row.
+- **"Die `a_i` dürfen nicht null sein, sonst stimmt die Aussage nicht."** One
+  `a_i` may be zero; what the hypothesis excludes is two of them being **equal**.
+  With `a = (0,1,2)` the first row is `(1,0,0)` and nothing breaks. When he offers
+  a degenerate instance (`a_1 = a_2 = a_3 = 0`) to argue the claim is false,
+  compute it — the instance really does give a nontrivial kernel — and then name
+  "paarweise verschieden" as the clause that rules it out.
+
 ## Explaining a definition from scratch
 
 When he asks "erklär mir X nochmal von Grund auf", the deliverable is the
@@ -343,6 +414,68 @@ When he asks "erklär mir X nochmal von Grund auf", the deliverable is the
 Do not hand over the sheet's solution as a byproduct of step 6. The request was
 the structure.
 
+### Ring vs Körper: the mis-models that recur
+
+When he paraphrases a definition back in his own words, these three wrong shapes
+come up. Confirm the clauses that hold, name the one that does not, and give the
+mechanism — a full restatement buries the correction.
+
+- **"A field is a ring where all elements are invertible."** Additive
+  invertibility is not the field condition: Definition 3.1.1 a) already makes
+  `(R,+)` a commutative group in *every* ring, so `-x` exists there anyway. The
+  field adds multiplicative invertibility, and only off zero.
+- **"A ring is a group with addition and multiplication."** Only `(R,+)` is a
+  group. For `·` the definition asks for associativity, a neutral element `1_R`
+  and the distributive laws — a monoid, not a group: no inverses required, and
+  commutativity is a separate clause (3.1.1 b, "kommutativer Ring"). `Z` shows
+  the gap: `(Z,+)` is a group, `(Z,·)` is not, because `2` has no inverse.
+- **"A field is a ring without 0."** The zero stays in the body. `K^× = K \ {0}`
+  is the *unit group*; the field itself is `K`. `0` has no multiplicative inverse
+  because `0·a = (0+0)·a = 0·a + 0·a`, hence `0·a = 0` for every `a`, so an
+  inverse would force `1 = 0`. That is exactly why Definition 3.2.1 carries
+  `0_K ≠ 1_K` (it excludes the null ring, where "every nonzero element is
+  invertible" holds vacuously).
+
+Divisibility in a field, brute-forced over `F_5`, `F_7` and `F_11`: every `a ≠ 0`
+divides every `b` (take `c = a⁻¹·b`), and `0` divides only `0`. "You can divide by
+everything except zero" is the same statement as `K^× = K \ {0}` and is the reason
+row operations solve a system over a field but not over `Z`. Verify such a claim
+by script over several `F_p` instead of asserting it.
+
+Sources: Definition 3.1.1 a)–b), Skript p. 41–42 · Definition 3.1.9 (Einheit,
+Einheitengruppe), p. 47 · Definition 3.2.1 (Körper), p. 50.
+
+### What a polynomial is: the mis-models that recur
+
+He asks "was ist ein Polynom?" and the answers that do not land are the abstract
+ones. Give instances with numbers first, the formal definition second.
+
+- **"Ein Polynom ist ein Körper mit einem Limit an einer Zahl."** Neither half
+  holds. A polynomial is a **sequence** `(a_i)_{i∈N_0}` over `K` with the
+  Abbruchsbedingung `∃N ∀i≥N: a_i = 0` (Definition 3.3.1, p. 54). No limit, no
+  convergence, and `K[X]` is a ring, not a field: `X` is not invertible because
+  `Grad(f·g) = Grad(f) + Grad(g)` (Hilfssatz 3.3.5, p. 56), so `X·g = 1` would
+  need `Grad g = -1`. `K` sits inside `K[X]` as the constant polynomials
+  `(r,0,0,…)` (Hilfssatz 3.3.3 b, p. 55).
+- **"Was man in der abc-Formel einsetzt, ist ein Polynom."** The inserted
+  `a, b, c` are coefficients, i.e. elements of `K`. The polynomial is
+  `aX² + bX + c`, and the formula returns its roots. Say this once and stop.
+- **"Polynom über K" reads like a qualifier he can drop.** It is not optional:
+  the coefficients have to come from somewhere, and the same expression behaves
+  differently over `Q` and over `F_2`. `f ∈ K[X]` is the complete statement.
+
+The definition he can carry: `X := (0,1,0,0,…)`, so `X^i` is the sequence with a
+`1` at position `i`, and `(b_i) = Σ b_i X^i`, a sum that is finite because almost
+all `b_i` are zero (p. 55–56). That is why `x_1 + x_2X + x_3X²` is legal notation
+for the vector `(x_1,x_2,x_3)`, and why the `i`-th row of a Vandermonde-type
+matrix times `x` is literally `f(a_i)` — check that identity symbolically before
+handing it over.
+
+Numeric instances that land, one per base field: `f = 3 + 2X + 5X²` over `Q`
+(`f(1) = 10`, `f(-1) = 6`, `f(0) = 3`); `g = [3] + [2]X + [1]X²` over `F_5` with
+all five values printed as a table; and the sheet's own `x = (2,0,3)ᵀ` read as
+`f = 2 + 3X²`. Compute them by script rather than by hand.
+
 ## Induktionsbeweis: the standard form for LA sheets
 
 Every induction task on a worksheet wants the same five labelled parts. Name them, so the grader sees the structure:
@@ -367,7 +500,7 @@ The pattern of a worked induction on the sheets is `Uebungen Kapitel 1.md` Aufga
 
 ## Blatt 05 (25.11.2026)
 
-Four tasks, no solution PDF and no slide deck (both stop at 04). The "Erklärung zur Bearbeitung" form names **only Aufgaben 2 and 3** — those are the graded ones, so prioritize them.
+Four tasks. The "Erklärung zur Bearbeitung" form names **only Aufgaben 2 and 3** — those are the graded ones, so prioritize them. Whether a Musterlösung or commented slides exist for this number changes during the semester: list the folders and report what is there rather than trusting this line.
 
 - **Aufgabe 1** — `A = Z[√2] = {a + b√2 : a, b ∈ Z}`, `N(x) = a² − 2b²`. (a) `N(xy) = N(x)N(y)`; (b) `x` is a unit iff `N(x) ∈ {−1, 1}`, give a formula for `x⁻¹`; (c) `A` has infinitely many units but is not a field. The ring structure is given; the norm is the object to study.
 - **Aufgabe 2** — `ω ∈ C` with `ω² = −3`; `K = {a + bω : a, b ∈ Q} ⊆ C`. (a) show such an `ω` exists; (b) `K` is a field and a subring of `C`; (c) square and multiplicative inverse of `−½ + ½ω` in `K`.
@@ -456,10 +589,22 @@ Verified by label search in `LineareAlgebraInformatiker-2.pdf` (PDF page index, 
 | Definition 3.2.1 (Körper) | p. 50 | `19 Koerper` |
 | Beispiel 3.2.4 (Konstruktion größerer Körper, `K(w)`) | p. 50 | `19 Koerper` |
 | Satz 3.2.5 / Bemerkung 3.2.6 (`C`, Konjugation) | p. 52 | `19 Koerper` |
-| Bemerkung 3.3.7 (Einsetzabbildung `E_a`) | p. 57 | `20 Polynome und Polynomringe` |
-| Beispiel 3.3.9 (`X − r` teilt `f` ⇔ `f(r) = 0`) | p. 58 | `22 Nullstellen und Faktorisierung` |
+| Definition 3.3.1 (Polynom als Folge, Abbruchsbedingung) | p. 54 | `20 Polynome und Polynomringe` |
+| Hilfssatz 3.3.3 (`K[X]` ist ein Ring, `K` als Teilring der Konstanten) | p. 55 | `20 Polynome und Polynomringe` |
+| `X := (0,1,0,0,…)` und `K[X] = {Σ r_i X^i}` | p. 55–56 | `20 Polynome und Polynomringe` |
+| Bemerkung 3.3.7 (Einsetzabbildung `E_a`) | p. 57–58, `E_a` selbst auf p. 58 | `20 Polynome und Polynomringe` |
+| Definition 3.3.8 + Beispiel 3.3.9 (`X − r` teilt `f` ⇔ `f(r) = 0`) | p. 58 | `22 Nullstellen und Faktorisierung` |
+| Bemerkung 3.3.10 / 3.3.11 (Polynom ≠ Funktion über endlichem Körper; Vielfachheiten) | p. 59 | `22 Nullstellen und Faktorisierung` |
+| Definition 4.1.1 (lineares Gleichungssystem, homogenes System) | p. 61 | `23 Lineare Gleichungssysteme` |
+| Hilfssatz 4.1.2 (Struktur von `L(Φ,b)`: partikuläre Lösung + Kern) | p. 62, wiederholt p. 64 | `23 Lineare Gleichungssysteme` |
+| Definition 4.1.4 (Matrix als Abbildung, `R^{p×q}`) | p. 63 | `24 Matrizen und Matrixprodukt` |
+| Definition 4.1.5 (`Φ_A`, Matrixprodukt, `L(A,b)`) | p. 64 | `24 Matrizen und Matrixprodukt` |
+| Bemerkung 4.1.6 (Merkregel Zeile × Spalte) | p. 64 | `24 Matrizen und Matrixprodukt` |
+| Beispiel 4.1.7 a) (LGS als `A·x = b`, `x` ist selbst eine `q×1`-Matrix) | p. 65 | `24 Matrizen und Matrixprodukt` |
 
 A label search for `3.1.1` also fires on pages 47–50 and 57, because `3.1.10`–`3.1.12` contain it as a substring. Take the first hit and cross-check against the range the note states in its "Quelle im Skript" line.
+
+The script PDF is LaTeX-generated, so label words carry **ligatures**: a plain search for `Definition 3.3.1` finds nothing, `Deﬁnition 3.3.1` matches. Always run the label scan with a regex that accepts both spellings (see SKILL.md step 4), never with a bare substring.
 
 ### Gaps
 
@@ -470,6 +615,42 @@ A label search for `3.1.1` also fires on pages 47–50 and 57, because `3.1.10`�
 ### How to coach it
 
 Both graded tasks are computations in a concrete structure, not proofs. Give the criterion and a check per sub-part, let him do the algebra, and make him re-derive the conjugation identity rather than quoting Beispiel 3.2.4. Aufgabe 4 is the only proof-flavoured one, and 4c is the standard "Nullstelle = linearer Teiler" argument with one direction reversed (Beispiel 3.3.9 needs a field as coefficient ring; `R` is one, so it applies unchanged).
+
+## Blatt 06 (2.12.2026)
+
+First sheet that crosses into Kapitel 4. Four tasks; the "Erklärung zur Bearbeitung" form names **only Aufgaben 2 and 3** — those are graded, 1 and 4 are not. No Musterlösung and no commented slide deck for this number; Tutoriumsblatt 06 exists and covers the same material. A Lernnotiz already sits beside the sheet at `Uebungsblaetter/Blatt 06 - Lernnotiz.md` (Teile 1–5 over notes 20–24, with a "Was Blatt 06 daraus braucht" section per part) — point at it instead of rewriting it. The vault `Blatt 06.pdf` is byte-identical to the ILIAS `Übungsblatt06.pdf` (md5 `71e381303baf3975f2967ee3ca643396`), so no fresher copy exists.
+
+- **Aufgabe 1** — `K = Z/5Z`, find all `u,v` such that `f = X³ + uX + v ∈ K[X]` has both `1` and `2` as roots, factor completely into linear factors, count distinct roots. Pure Kapitel-3.3 mechanics over a finite field.
+- **Aufgabe 2** — parity check code over `K = Z/2Z`, `b₁ = x₁+x₂+x₄`, `b₂ = x₂+x₃+x₄`, `b₃ = x₁+x₃`. a) write `Ax = b`, determine `L(A,0)`; b) given `b = (1,0,1)ᵀ` find one message and then **all** via Hilfssatz 4.1.2; c) characterize which triples `b` occur, both directions.
+- **Aufgabe 3** — `A ∈ K^{p×p}` with `i`-th row `(1, aᵢ, …, aᵢ^{p−1})`, `a₁,…,a_p` pairwise distinct. a) write `A` and the system for `p = 3`; b) show `L(A,0) = {0}` (hint: read `x` as the coefficients of a polynomial, the `i`-th equation says it vanishes at `aᵢ`); c) deduce `Ax = b` has at most one solution per `b`.
+- **Aufgabe 4** — tram network, `M(i,j) = 1` iff `i,j` adjacent on a line, computed over `Z`. a) set up `M`, count two-leg rides `1 → 4` and loops from `3`; b) explain why the `(i,j)` entry of `M²` counts two-leg rides from `i` to `j`.
+
+### Routing (Aufgabe → Woche → note → Skript page)
+
+| Aufgabe | Wochenpaket | Themennoten | Skript |
+|---|---|---|---|
+| 1 | 10 (Grad, Teilbarkeit, Nullstellen) | `22 Nullstellen und Faktorisierung`, `21 Grad und Teilbarkeit im Polynomring`, `20 Polynome und Polynomringe`, `19 Koerper` | Def. 3.3.1 + Bem. 3.3.2, p. 54 · Def. 3.3.4 / Hilfssatz 3.3.5, p. 56 · Def. 3.3.6 + Bem. 3.3.7, p. 57 · Def. 3.3.8 + Bsp. 3.3.9, p. 58 · Bem. 3.3.10/3.3.11, p. 59 |
+| 2a | 11 (LGS) | `23 Lineare Gleichungssysteme`, `24 Matrizen und Matrixprodukt` | Def. 4.1.1, p. 61 · Def. 4.1.4, p. 63 · Def. 4.1.5 + Bem. 4.1.6, p. 64 |
+| 2b, 2c | 11 | `23` | Hilfssatz 4.1.2, p. 62 · Bsp. 4.1.3, p. 63 · Bem. 4.1.6, p. 64 |
+| 3a | 11 + 12 | `23`, `24` | Def. 4.1.4, p. 63 · Bem. 4.1.6, p. 64 |
+| 3b | 10 + 11 | `20` (Einsetzabbildung), `22` | Bem. 3.3.7, p. 57–58 (`E_a` auf p. 58) · Def. 3.3.8 / Bsp. 3.3.9, p. 58 · Bem. 3.3.10 (höchstens `d` Nullstellen), p. 59 |
+| 3c | 11 | `23` (Kern von `Φ_A`) | Hilfssatz 4.1.2, p. 62 |
+| 4a, 4b | 12 (Matrizen) | `24 Matrizen und Matrixprodukt` | Def. 4.1.4, p. 63 · Def. 4.1.5, p. 64 · Bem. 4.1.6 (Merkregel), p. 64 |
+
+### Models and parallel material
+
+- `Übungen Kapitel 3.md` **Aufgabe 11** — roots of `X²+1` over `R`, `C`, `F_3`, `F_5` plus the "when is `X − r` a divisor" table. Same task family as Blatt 06 Aufgabe 1 with different numbers.
+- `Übungen Kapitel 3.md` **Aufgabe 12** — complete factorization into linear factors with multiplicities and the "sum of multiplicities = degree" check. Second half of Aufgabe 1.
+- `Übungen Kapitel 4.md` **Aufgabe 1** — sizes and dimensions, `R^{p×q}` as a map. The clean basis for 2a and 3a.
+- `Übungen Kapitel 4.md` **Aufgabe 2** — matrix product by the Merkregel, by hand. Exactly 4a.
+- `Übungen Kapitel 4.md` **Aufgabe 13** — "when is an LGS uniquely solvable". Its solution uses Rang and Fazit 4.4.4, which is material **after** Blatt 06; for 3c only the kernel argument from Hilfssatz 4.1.2 is needed.
+- **Tutoriumsblatt 06** ("Lineare Gleichungssysteme"): Aufgabe 1 does 2a/2b over `Z/3Z` with the completeness argument, Aufgabe 2 is polynomial interpolation in matrix form (the other side of 3b), Aufgabe 3b states `MN = 0 ⇔ both columns of N lie in L(M,0)`, Aufgabe 4 is the `X³` vs `X` function/polynomial trap of Bemerkung 3.3.10.
+
+### Gaps
+
+- No note on Vandermonde-type matrices or polynomial interpolation. That is the trick behind 3b/3c and it exists only as the hint on the sheet; the user transfers it from Bemerkung 3.3.7 plus "a polynomial of degree `d` has at most `d` roots".
+- No note on the combinatorial reading of `M²` (paths of length 2 in a graph). The count follows from Definition 4.1.5 alone; note 24 explains the product as composition of homomorphisms, not as path counting.
+- No exercise over `Z/2Z` or `Z/3Z` in `Übungen Kapitel 4.md`, so the modular arithmetic in 2a/2b is practised only on the Tutoriumsblatt.
 
 ## Blatt 04 (18.11.2026)
 

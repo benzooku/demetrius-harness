@@ -7,8 +7,8 @@
 subdomain, one per line:
 
 ```
-leetjelly.dns.army
-mauserver.duckdns.org
+<host>.dns.army
+<host>.duckdns.org
 ```
 
 Save, then apply the settings ("Übernehmen"). The exception is per hostname, so each
@@ -36,7 +36,7 @@ listed - if that bites, publish an A record or keep the client-side resolver ove
 ## Verification
 
 ```sh
-dig +short AAAA <name> @192.168.178.1     # must now return the address
+dig +short AAAA <name> @192.0.2.1     # must now return the address
 curl -sS -o /dev/null -w "%{http_code}\n" https://<name>/
 ```
 
@@ -61,7 +61,7 @@ through a real input event first.
   delegated prefix `2a00:6020:77e8:3e00::/64`, so the rebind filter swallowed it.
   Proof: a probe AAAA in that prefix was filtered, one in `2a00:6020:77e8:3eff::/64`
   was not.
-- After the exception, both names resolve via 192.168.178.1 and return HTTP 302 over the LAN.
+- After the exception, both names resolve via 192.0.2.1 and return HTTP 302 over the LAN.
 - The A record is intentionally absent (IPv6-only setup). `update.sh` sends `ip=` empty,
   which DuckDNS reads as "leave IPv4 alone", so a stale A record does not reappear.
   To delete an A record use `clear=true` (clears A *and* AAAA - re-set AAAA immediately
@@ -94,7 +94,7 @@ reachable from the internet. Check both, and say which one you fixed.
 The web UI exposes the model without credentials:
 
 ```sh
-curl -sS -m 8 http://192.168.178.1/ | grep -oiE "FRITZ!Box [0-9]+ ?[A-Za-z]*" | head -3
+curl -sS -m 8 http://192.0.2.1/ | grep -oiE "FRITZ!Box [0-9]+ ?[A-Za-z]*" | head -3
 ```
 
 The JSON API is password protected (`{"errors":[{"code":3001}]}`), so do not plan on

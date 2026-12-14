@@ -43,11 +43,22 @@ env -i PATH="$PWD/venv/bin:/usr/bin:/bin" HOME=/tmp/ht_home HERMES_HOME=/tmp/ht_
 
 ## Proving a change did not regress anything
 
+**Baseline with a detached worktree, not a stash dance.**
+
+```bash
+git worktree add --detach <scratch>/hw-head HEAD
+cd <scratch>/hw-head && <checkout>/venv/bin/python -m pytest <file> -q -k "<selection>"
+cd <checkout> && git worktree remove --force <scratch>/hw-head
+```
+
+The worktree is the pristine tree with no risk to the working tree or the index,
+so a baseline costs one command instead of stash, run, restore. Run the SAME
+`-k` selection on both sides and compare the failing test IDs.
+
 **Diff the failing-test SET, not the count.** Counts collide.
 
-1. Stash the patch (`git stash push -- <paths>`), run the affected file, record
-   the failing test IDs.
-2. Restore the patch, run again, record the IDs.
+1. Record the failing test IDs on pristine HEAD (worktree above).
+2. Apply the patch, run the same selection, record the IDs.
 3. Compare the sets. Same set = no regression. Extra IDs = your change broke
    something.
 
@@ -106,7 +117,7 @@ your change appears not to have applied at all.
   per-file isolation, so use it only for a throwaway full-suite sweep.
 - Set the committer identity before committing; subagent shells drift to
   defaults:
-  `git config user.name "the user" && git config user.email "you@example.com"`,
+  `git config user.name "the user the user" && git config user.email "you@example.com"`,
   then verify with `git log --pretty=format:'%an <%ae>'`.
 
 ## Recovering a local patch after `hermes update`
@@ -129,8 +140,19 @@ If the stash's diff is ALREADY in HEAD (upstream landed it), drop it rather
 than popping it — popping duplicates working code and conflicts. Tag it first
 (`git tag stash-backup-<date> stash@{0}`) so it stays recoverable.
 
-**Apply the branch DELTA as a patch, not as cherry-picks.** Cherry-picking
-the commits individually conflicts on nearly every file because the base moved:
+**Try a cherry-pick first, then fall back to the branch DELTA.** A cherry-pick
+carries the original author and message and frequently applies clean even
+across a release, because upstream usually leaves the patched lines alone:
+
+```bash
+git -c user.name="the user the user" -c user.email="you@example.com" cherry-pick <commit>
+# resolve markers, then: git add <file> && git cherry-pick --continue --no-edit
+```
+
+The identity goes on the command line: a cherry-pick preserves the AUTHOR but
+takes the COMMITTER from local config, and this host's shells drift to defaults.
+
+Fall back to the delta when conflicts spread across most files:
 
 ```bash
 BASE=$(git merge-base HEAD <branch>)
@@ -142,12 +164,21 @@ git apply --3way /tmp/patch.diff
 only where it did. Typical resolution is an import block where upstream added
 one import and the patch added another: keep BOTH.
 
+When upstream and the patch both touch one dispatch branch, resolve by ORDER:
+check the patch's narrower condition first and let upstream's branch keep
+everything it handled before. Picking a side drops one case silently.
+
 **Scope the diff to the source of every TEST you include.** A pathspec with
 `tests/` but without the matching source directory ships the test without the
 fix, and the new test fails while every old test still passes.
 
-**Land it on a NEW branch off the new HEAD.** The old branch's commits are
-based on the pre-update tree; reusing the name makes future diffs confusing.
+**Force the existing branch to the new commit** (`git branch -f <branch> HEAD`)
+so exactly one branch is the re-apply source. Minting `v2`, `v3`, `v4` leaves
+several stale bases and no way to tell which is current.
+
+**A patch branch carries more than one commit.** Cherry-picking a single commit
+from it drops the rest, so after re-applying, re-check every behaviour the branch
+claimed, not just the commit you took.
 
 **Verify behaviour, not just the diff.** After re-applying, call the patched
 function directly and assert on its output. Test runs in this checkout hit

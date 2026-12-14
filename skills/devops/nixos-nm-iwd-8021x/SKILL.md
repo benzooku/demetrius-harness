@@ -65,7 +65,7 @@ systemd.services.iwd-eduroam-provisioning = {
     EAP-TTLS-CACert=/etc/iwd/kit-eduroam-ca.pem
     EAP-TTLS-ServerDomainMask=radius-wlan.scc.kit.edu
     EAP-TTLS-Phase2-Method=Tunneled-PAP
-    EAP-TTLS-Phase2-Identity=ujffd@kit.edu
+    EAP-TTLS-Phase2-Identity=<user>@kit.edu
     EAP-TTLS-Phase2-Password=${EDUROAM_PASSWORD}
     EOF
     chmod 0600 /var/lib/iwd/eduroam.8021x
@@ -117,7 +117,7 @@ networking.networkmanager.ensureProfiles.profiles.eduroam = {
   "802-1x" = {
     eap = [ "ttls" ];
     "anonymous-identity" = "anonymous@kit.edu";
-    identity = "ujffd@kit.edu";
+    identity = "<user>@kit.edu";
     "phase2-auth" = "pap";
     "domain-match" = "radius-wlan.scc.kit.edu";
     "ca-cert" = "/etc/iwd/kit-eduroam-ca.pem";

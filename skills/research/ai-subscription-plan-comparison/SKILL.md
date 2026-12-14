@@ -3,7 +3,7 @@ name: ai-subscription-plan-comparison
 description: "Compare AI/LLM subscription plans by cost efficiency."
 version: 0.1.0
 platforms: [linux, macos, windows]
-author: the user, Hermes Agent
+author: the user the user, Hermes Agent
 license: MIT
 metadata:
   hermes:

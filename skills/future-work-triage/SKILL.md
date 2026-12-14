@@ -442,12 +442,24 @@ If the user passed `--out <file>`, write the same table + footer to
 input the dispatcher will reference when the user picks an entry to
 dispatch.
 
+## Ranking order inside a tier (the user's standing priority)
+
+Within a tier, the order is **broken features first, then bugs and bad
+features, then new features**. Minor bugs are worked only when nothing
+else is left. This is a standing preference, not a per-session call, and
+it outranks the numeric score when the two disagree.
+
+A feature that is *present but broken* outranks a fresh idea of any
+severity, because a broken surface is a live defect users already hit.
+The score's `severity_weight` still decides among entries of the same
+class. Where the score would put a `minor` bug above a broken feature,
+follow the priority order and say why in the "Why this ranks here"
+column.
+
 ## Pitfalls
 
-- **Don't auto-promote.** The triage output is a *recommendation*, not
-  an action. Don't flip `status: idea` → `status: accepted` without
-  user direction. The dispatch prompt explicitly says "After printing
-  the table, print a footer" — that footer is the next-action menu.
+- **A triage run's own answer is not stable across flags, so never quote a stale-table count from memory.** The stale-frontmatter detector's output changes with `--root` and gets truncated by `--top`, so two runs minutes apart can report different row counts for the same corpus. When a count matters, re-run with a generous `--top` and the same `--root` you intend to act on, and quote the number from that run.
+- **The stale-frontmatter footer directive is advisory, and on a clean corpus every row is a false positive.** The detector matches on file-path overlap, so it flags an entry whenever a commit touched the file the entry names, regardless of whether that commit shipped the entry's feature. Verify each flagged ID with `scripts/verify-stale-flags.py` in ONE batched invocation before flipping any frontmatter: a wrong flip closes a genuinely open bug permanently. Batch them — a per-ID round trip is what makes this expensive.
 - **Don't dispatch directly from this skill.** This skill ranks; the
   `task-dispatch` skill dispatches. They're two steps. Some users
   will want to pick + dispatch in one shot (use the

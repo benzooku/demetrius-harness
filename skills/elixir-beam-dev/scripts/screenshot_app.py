@@ -5,7 +5,7 @@ Usage:
   python3 scripts/screenshot_app.py BASE_URL EMAIL [OUTPUT_DIR]
 
 Example:
-  python3 scripts/screenshot_app.py http://127.0.0.1:4000 ben@moment.local /tmp/shots
+  python3 scripts/screenshot_app.py http://127.0.0.1:4000 user@moment.local /tmp/shots
 
 Behavior:
   - Logs in via the demo-style email form (no password).

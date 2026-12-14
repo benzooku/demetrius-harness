@@ -6,8 +6,8 @@ Full reference: https://hermes-agent.nousresearch.com/docs/user-guide/configurat
 ### Config Sections (most-used keys)
 
 | Section | Key options |
-|---------|-------------|
-| `model` | `default`, `provider`, `base_url`, `api_key`, `context_length`, `aliases` |
+|---|---|
+| `model` | `default`, `provider`, `base_url`, `api_key`, `api_mode`, `context_length`, `aliases` |
 | `agent` | `max_turns` (90), `tool_use_enforcement`, `service_tier`, `verify_on_stop` |
 | `terminal` | `backend` (local/docker/ssh/modal/daytona/singularity), `cwd`, `timeout` (180) |
 | `compression` | `enabled`, `threshold` (0.50), `threshold_tokens` (null = no cap), `target_ratio` (0.20), `model_thresholds` |
@@ -18,7 +18,7 @@ Full reference: https://hermes-agent.nousresearch.com/docs/user-guide/configurat
 | `memory` | `memory_enabled`, `user_profile_enabled`, `provider`, `write_approval` |
 | `security` | `redact_secrets`, `website_blocklist` |
 | `web` | `backend`, `search_backend`, `extract_backend`, `keyless_fallback`, `keyless_rescue`, `provider_tier`, `cache_ttl_minutes` |
-| `delegation` | `model`, `provider`, `max_concurrent_children`, `max_iterations` (50), `max_spawn_depth` |
+| `delegation` | `model`, `provider`, `base_url`, `api_mode`, `reasoning_effort`, `max_concurrent_children`, `max_iterations` (50), `max_spawn_depth` |
 | `checkpoints` | `enabled`, `max_snapshots` (50) |
 | `curator` | `enabled`, `consolidate` (false, opt-in aux-model consolidation), `interval_hours`, `stale_after_days` |
 
@@ -190,6 +190,120 @@ Full enumeration: `TOOLSETS` dict in `toolsets.py` (`_HERMES_CORE_TOOLS` is the 
 | `discord`, `discord_admin`, `feishu_doc`, `feishu_drive`, `yuanbao` | Service integrations (gated on their credentials). `homeassistant` (`ha_*` tools) and `spotify` (`spotify_*` tools) are not built in: they come from the `homeassistant` / `spotify` catalog plugins (`hermes plugins install <name>`) |
 
 Tool changes take effect on `/reset` (new session) — never mid-conversation, to preserve prompt caching.
+
+### A plugin can be enabled while its tools are switched off
+
+`plugins.enabled` and `agent.disabled_toolsets` are independent gates, and the
+toolset subtraction wins. A plugin listed in `plugins.enabled` whose toolset name
+also appears in `agent.disabled_toolsets` loads and registers nothing the model can
+call. A browser plugin is the common case: the plugin ships the `browser_*` tools
+under its own toolset name (for example `camofox`), and a profile that disables the
+core `browser` toolset for headless reasons often disables the plugin's name in the
+same list.
+
+Check both before concluding a capability is missing or a plugin is broken:
+
+```bash
+HERMES_HOME=~/.hermes/profiles/<p> hermes config get plugins.enabled
+HERMES_HOME=~/.hermes/profiles/<p> hermes config get agent.disabled_toolsets
+```
+
+Removing the toolset name from `disabled_toolsets` is what actually exposes the
+tools; enabling the plugin alone is not enough. A plugin's own settings file or env
+var can still gate it after that (a self-hosted browser backend typically needs its
+URL set before the tools appear), so read the plugin's `plugin.yaml` `requires_env`
+rather than assuming the toolset is the last gate.
+
+`hermes tools` needs a real terminal and refuses to run through a pipe, so it cannot
+enumerate toolsets from a tool call. Read `TOOLSETS` in `tools/toolsets.py` for the
+built-in names, and the plugin's `plugin.yaml` for the toolset a plugin registers.
+
+### A plugin toolset is not in the core TOOLSETS registry
+
+A plugin-registered toolset name is absent from `TOOLSETS` in `tools/toolsets.py`,
+because the core registry only lists core-bundled toolsets. "Not in the registry"
+is therefore not evidence that a plugin is broken or inactive — the plugin
+registers its tools at load time, outside that dict. Check the plugin's own
+`plugin.yaml` for the toolset name it claims, and check whether the CORE still
+bundles the same feature: a core that still ships its own Camofox backend
+makes the plugin register nothing on purpose, because two owners of the same
+tool names would collide. A core that no longer bundles it (no
+`tools/browser_camofox.py`) is what makes the plugin the active owner.
+
+### Proving a plugin's tool works without a session
+
+Removing the toolset from `disabled_toolsets` is necessary but does not prove
+the tool works, and the toolset only becomes callable in the NEXT session. To
+verify now, drive the plugin's own handler from the Hermes checkout, not the
+server directly:
+
+- The plugin's client reads its configuration through Hermes' secret scope, so a
+  bare shell gets an empty base URL and every call fails with a scheme-less URL
+  error. Export the plugin's env var and `HERMES_HOME` for the active profile.
+- The plugin's modules use RELATIVE imports, so importing them as loose files
+  fails with "attempted relative import with no known parent package". Load the
+  plugin as a package (a spec with `submodule_search_locations`) instead.
+- The server may require per-identity parameters (a user id and a session key)
+  that the plugin's handler layer derives for you. Calling the raw client
+  without them fails with a param error that looks like a server bug; calling
+  the plugin's handler with a task id derives them.
+- The plugin's own venv may be needed for its dependencies.
+
+Then drive one real page through the handler and read the returned title and
+text back. A server that answers a health endpoint proves it is up, not that
+the tool works.
+
+### A plugin aux task that inherits a core block does not inherit the route
+
+A plugin registers an auxiliary slot with `inherit_from: "vision"` (or another core
+block) so it follows the operator's settings. The route keys — `provider`, `model`,
+`base_url`, `api_key`, `api_mode`, `key_env`, `reasoning_effort` — are stripped from
+that inherited base unless the plugin holds
+`plugins.entries.<id>.llm.allow_task_override`. Non-route policy (timeout,
+concurrency) always inherits.
+
+So pinning `auxiliary.vision` does NOT steer a plugin task that inherits from it:
+that task keeps the main model's route, which is how a background plugin call ends
+up on the session's provider when you believed you had moved it. To steer such a
+task, pin the route on the task's own `auxiliary.<task>` block, and confirm by
+probing what the resolver returns rather than by reading the config.
+
+### Writing list-valued settings
+
+`hermes config set` parses a list or mapping literal as YAML, so
+`agent.disabled_toolsets '["browser"]'` stores a real list rather than a string that
+every reader ignores. Some list slots also accept a bare name as a single entry
+(`agent.disabled_toolsets`, `skills.disabled`). A literal that looks structured but
+does not parse is refused rather than stored as text.
+
+### The agent's own file tools cannot write config.yaml
+
+`write_file` and `patch` REFUSE `config.yaml` (and the profile variants) as a
+protected security-sensitive file — the write fails, it does not silently
+corrupt. `hermes config set <key> <value>` is the only write path, and it
+writes just that key.
+
+`config set` targets the profile named by `$HERMES_HOME`, NOT the working
+directory, and it reports the path it wrote. Read that path back before
+assuming the write landed in the profile you meant — `cd` into a profile
+directory selects nothing.
+
+### Pointing a provider at a different wire protocol
+
+`model.base_url` plus `model.api_mode` select the protocol. Two values matter:
+
+- `chat_completions` — the OpenAI-compatible `/v1` shape.
+- `anthropic_messages` — the Anthropic Messages shape, used by every
+  `*/anthropic` compatible endpoint.
+
+A `base_url` ending in `/anthropic` also re-detects the mode by itself, so an
+explicit `api_mode` is belt-and-braces. The same pair goes on `delegation:`
+when subagents must use the same route as the session.
+
+Changing a route does NOT carry the old protocol's parameters across: the
+per-route wire shape differs (reasoning fields, thinking blocks, token
+counters), so re-verify the request against the NEW endpoint rather than
+assuming the old verification still holds.
 
 ## Voice
 
