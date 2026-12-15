@@ -166,13 +166,20 @@ measurement.
 ## 8. Check the job is still obeying its own contract
 
 Before reporting "on track", read the contract's stop rules and check
-the evidence against them. A dispatch-style job commonly says something
-like "a second review-blocked result on the same entry ESCALATES to the
-user instead of looping" or "do not fix the findings yourself". If the
-evidence shows the job doing the forbidden thing (a third fix round,
-code edits where the contract says docs only, a merge where the contract
-says park the branch), that is the single most useful thing to report —
-and often the thing the user actually wanted to know.
+the evidence against them. A dispatch-style job's contract changes over
+time (a workflow may say "escalate at the round cap" instead of "park on
+first FAIL", or the reverse) — so quote the rule from the CURRENT prompt
+in `jobs.json`, never from memory or from an older session's notes. If the
+evidence shows the job doing the forbidden thing (editing the productive
+path where the contract says docs only, merging where it says park, or
+looping past the cap where it says escalate), that is the single most
+useful thing to report — and often the thing the user actually wanted to
+know.
+
+State paths in the contract are profile-scoped: a named-profile job reads
+its own `~/.hermes/profiles/<name>/cron/jobs.json` and
+`~/.hermes/profiles/<name>/state.db`, not the default profile's files the
+same prompt text may still mention.
 
 ## Reporting shape
 

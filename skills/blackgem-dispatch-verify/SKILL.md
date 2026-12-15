@@ -127,10 +127,13 @@ The verification ladder:
 5. `git push origin phase/<X.Y>-<slug>` — confirm the push landed.
 
 6. **Run the merge gate** (`blackgem-merge-gate`) — independent review
-   before the fold. PASS -> continue. FAIL -> findings into the FW
-   entry, branch parked, nothing merged. **On FAIL this session
-   stops** — the dispatcher that worked on the code does not fix the
-   findings. See `task-dispatch` Step 7b.
+   before the fold. PASS -> continue. FAIL -> **fix every BLOCKER and
+   MAJOR finding on the branch in this session** (minor/nit -> short FW
+   entries per E9, no re-review needed), push, and run a fresh reviewer on
+   the DELTA (round N+1). Repeat until PASS or the round cap (4). Only at
+   the cap still FAIL: findings into the FW entry as `review-blocked`,
+   branch parked, ESCALATE to the user. See `task-dispatch` Step 7b and the
+   `blackgem-merge-gate` Step 5b fix loop.
 
    Give the reviewer a budget in the dispatch goal (roughly 90 tool
    calls / 45 minutes) and the environment rules it needs: a
@@ -397,9 +400,12 @@ After the ladder passes and BEFORE folding the phase branch into
    spec + diff and NO implementer narrative.
 2. The verdict is structured and fail-closed: `pass` merges, `fail`
    (or unparseable, or a reviewer that edited files) does not.
-3. On FAIL: the findings are written into the FW entry with status
-   `review-blocked` and the branch is parked on origin, unmerged. The
-   next session's triage surfaces it.
+3. On FAIL: the dispatcher fixes every BLOCKER and MAJOR finding of the
+   round on the branch (minor/nit -> short FW entries per E9) and a fresh
+   reviewer verifies the delta (round N+1), repeating to the round cap (4).
+   Only at the cap still FAIL: the findings are written into the FW entry
+   with status `review-blocked` and the branch is parked on origin,
+   unmerged; the next session's triage surfaces it.
 
 **Do not retire the FW entry before the gate passes.** Retirement means
 "fixed" — retiring an entry whose merge was blocked files a closed bug
@@ -410,49 +416,32 @@ the merge, not part of the implementer's work.
 The whole point of the gate is that `development` only receives code an
 independent reviewer approved.
 
-### The second review-block ESCALATES to the user — it does not loop
+### The round cap ESCALATES to the user — it does not park mid-loop
 
-When the same FW entry comes back `review-blocked` a SECOND time, the
-correct next step is to hand the decision to the user, not to run a third
-review round and not to fix the findings in the same session. Two failed
-reviews on one entry mean the disagreement is about scope or about what
-"done" means, not about a missing patch — another agent cycle will not
-resolve it.
+The fix loop (merge-gate Step 5b) runs 4 rounds max: round 1 initial
+review, rounds 2-4 fix-verification deltas. The dispatcher fixes and
+re-reviews in the SAME session until PASS or the cap.
 
-Concretely, in that state:
+Only when **round 4 still FAILs** is the branch parked and the user asked:
 
-- The entry stays `review-blocked`, the branch stays parked on origin,
-  unmerged. Do not retire it.
-- The spine's `next_task` reads ESCALATE (to the user), and the spine's
-  `review_status` stays `fail`.
-- The findings from BOTH review rounds live in the entry, with their
-  counts and severities agreeing everywhere they are stated (the
-  spine, the entry frontmatter, the commit subject) — the spine linter's
-  F3 check fails when the numbers disagree.
-- **The union, not the last round.** When round 2 adds a second
-  independent reviewer, the entry carries BOTH rounds' findings and the
-  count is their union. A write-back that takes only the newest
-  round's list looks complete — every count check passes — while the
-  first round's MAJORs are silently gone. Count the headings, not the
-  prose, and attribute the findings to the round that raised them.
-- **The spine and CONTEXT.md are one write.** CONTEXT.md's section for
-  the review round is prose that names the count too ("N findings were
-  open, all now fixed"). Leaving it describing round 1 while the spine
-  and the entry describe the union is how the next session reads a
-  stale "all fixed" claim as truth. Update the spine's state block and
-  the matching CONTEXT.md section in the same pass, or the durable
-  record contradicts itself.
+- The entry goes `review-blocked` with every round's findings (one
+  subsection per round), the branch is parked on origin unmerged.
+- The spine's `next_task` reads ESCALATE (to the user), `review_status: fail`,
+  `review_round: 4`.
+- **The union, not the last round.** Every round's findings live in the
+  entry; count the headings, attribute findings to their round.
+- **The spine and CONTEXT.md are one write.** If either names a finding
+  count, update both in the same pass.
 - **The report to the user names the disagreement**: which findings each round
-  raised, which of them are new, and what decision is needed.
+  raised, which are new, and what decision is needed (spec wrong? approach
+  wrong?).
 
-**When you are inspecting a dispatcher run that is sitting on a
-second-block, check this specifically.** The failure mode to watch for
-is the run quietly starting a third fix round or editing app code where
-the contract says "write the findings down and stop" — a dispatcher that
-loops here burns hours and leaves the entry's finding count contradicting
-itself. The recipe for reading a live dispatcher's phase (execution row, session
-messages, delegation manifests, per-call latency) lives in the
-`hermes-cron-jobs` skill, under `references/running-job-inspection.md`.
+**When you are inspecting a dispatcher run that is sitting on the cap**, the
+failure mode to watch for is the run quietly starting a fifth round or
+looping forever. The recipe for reading a live dispatcher's phase
+(execution row, session messages, delegation manifests, per-call latency)
+lives in the `hermes-cron-jobs` skill, under
+`references/running-job-inspection.md`.
 
 ## Close-out chore (dispatcher-side, runs AFTER the gate passes)
 
@@ -502,14 +491,15 @@ phase branch before merging into `development`. The full move:
    open index; append the row to `closed/README.md` with the
    close-out notes paragraph
 4b. **File every non-blocking finding as its own short FW entry** (binding
-   E9 in `.hermes/BINDINGS.md`): a `minor`/`nit` review finding, or any
-   real issue spotted in code outside the task's scope, gets a new
-   `<category>/<NN>-<slug>.md` with frontmatter (`id`, `status: idea`,
-   `captured`, `source`, `severity`, `related: <this FW>`) + one sentence
-   naming file:line + one `**Fix:**` line, plus an index row in the
-   future-work README. Next free FW-NNN across all categories. The
-   closed entry's Resolution may also mention them, but the short entry
-   is the record triage ranks.
+   E9 in `.hermes/BINDINGS.md`): a `minor`/`nit` review finding (filed when
+   its round raises it, not at close-out — a fix loop can run 4 rounds and a
+   cap-park must not lose it), or any real issue spotted in code outside the
+   task's scope, gets a new `<category>/<NN>-<slug>.md` with frontmatter
+   (`id`, `status: idea`, `captured`, `source`, `severity`, `related: <this
+   FW>`) + one sentence naming file:line + one `**Fix:**` line, plus an
+   index row in the future-work README. Next free FW-NNN across all
+   categories. The closed entry's Resolution may also mention them, but the
+   short entry is the record triage ranks.
 5. Fold a `mix format` fixup of any file the subagent committed with
    unformatted multi-line calls (this is a recurring 1-line
    divergence — check `mix format --check-formatted` on the diff)

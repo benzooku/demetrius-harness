@@ -17,9 +17,13 @@ The gate between "the task branch is done" and "the code is on
 
 A subagent implements; **a different subagent, with fresh eyes and no
 knowledge of the implementer's narrative, decides whether the work is
-allowed to land.** Pass -> merge into `development`. Fail -> the findings
-are written into the FW entry and the branch is parked. Nothing lands on
-`development` until an independent reviewer says yes.
+allowed to land.** Pass -> merge into `development`. Fail -> the
+dispatcher **fixes every BLOCKER/MAJOR finding on the branch in the same session**, then
+a fresh reviewer re-checks ONLY the fix delta; repeat until PASS or the
+round cap (4 rounds: round 1 = initial review, rounds 2-4 = delta
+verification). Still failing at the
+cap -> park the branch and escalate to the user. Nothing lands on `development`
+until an independent reviewer says yes.
 
 The rule that makes this worth the tokens: **the reviewer never sees the
 implementer's summary.** It gets the spec, the diff, and the repo rules,
@@ -46,10 +50,13 @@ Do NOT use for:
 
 - The branch is committed, pushed to origin, and the working tree is clean.
 - `mix precommit --seed 0` is GREEN on the branch (the dispatcher ran it
-  in `blackgem-dispatch-verify` Step 2). The reviewer runs the gate once
-  more to confirm it independently — that is the reviewer's ONE full
-  gate run, and it does not re-run the suite after that. A red gate
-  never reaches the reviewer.
+  in `blackgem-dispatch-verify` Step 2, again after each fix round).
+  Round 1 (the initial review) runs the gate once more to confirm it
+  independently — ONE full gate run for that reviewer, no re-run after.
+  Delta rounds (2-4) do NOT re-run the full gate: the dispatcher already
+  ran it green on that exact tip; the delta reviewer runs only the
+  targeted test files and checks the tip SHA first. A red gate never
+  reaches the reviewer.
 - The task has an identified FW entry (see Step 5b for the no-FW case).
 
 ## The flow
@@ -68,8 +75,10 @@ dispatcher verifies (blackgem-dispatch-verify ladder)
    Step 4  read the verdict (fail-closed on unparseable)
         |
    PASS  -> Step 5a  close-out chore -> merge -> post-merge gate -> push -> spine
-   FAIL  -> Step 5b  findings into the FW entry -> park the branch -> spine
-             (the session that wrote the code stops here)
+   FAIL  -> Step 5b  fix every BLOCKER/MAJOR finding NOW -> push ->
+             re-review the FIX DELTA (round N+1, fresh reviewer) ->
+             PASS -> Step 5a ; FAIL -> fix again, until the round cap (4)
+             still FAIL at the cap -> park the branch + escalate to the user
 ```
 
 ## Step 1 — Applicability check
@@ -224,10 +233,9 @@ rather than reverting it — a reviewer can and will fail the branch for it.
 **`wiki-stale` validates markdown links only — it does NOT read `# path:line` comments inside fenced code blocks.** A wiki trap section that quotes the old code in a fenced snippet with its `# apps/.../authz.ex:184` comment still passes `wiki-stale` as FRESH after the function moved and its body changed. After editing any function the wiki quotes, grep the wiki for a distinctive token of the OLD body (`grep -n 'organization_member: nil' docs/code-wiki/*.md`) and update the snippet + its line comment by hand.
 
 The same bite happens at close-out: the `03-DATA-MODEL.md` deviation bullet is inserted at the TOP of the Deviations section, so every line below it moves, and `wiki-stale` checks citations into design docs as well as into `apps/`. After the close-out commit and the merge, run `wiki-stale` on the merged tree again and re-point whatever shifted (both the `file.md#L<n>` and the `file.md:<n>` forms exist in the wiki) in a follow-up commit on `development`. A green wiki-stale before the close-out does not survive the close-out.
-`spine-lint`'s `review-round-cap` FAIL on an entry that is already past
-its round cap is a standing state, not a new regression: the other ten
-checks must pass, record the one known FAIL, and do not edit
-`review_round` to silence it.
+`spine-lint`'s `review-round-cap` FAIL fires only when `review_round` is past
+the cap (4). While the fix loop runs, `review_round` counts the rounds so far;
+do not edit it to silence a FAIL that is actually firing.
 
 **Re-measure the numbers the spine records before trusting them.** A spine
 that carries `tests_passing` / `last_precommit` measured at an older SHA is
@@ -386,33 +394,41 @@ nothing else — no prose, no markdown fence.
 Both reviewers must pass. The adversarial brief is in
 `references/reviewer-brief.md`.
 
-### A re-review round judges the PRIOR round's findings
+### A re-review round judges the PRIOR round's findings ONLY
 
-When the branch already went through a review round (the FW entry says
-`review-blocked` with N findings) the new round is a FIX VERIFICATION,
-not a fresh audit. The brief must say so: point the reviewer at the FW
-entry's last `## The Nth review` section, make those N findings its
-checklist, and require it to state per finding whether the tip actually
-fixes it and which regression test locks it (a finding with no test, or
-with a test that stays green when the fix is reverted, is still open).
-Also tell it to look for defects the fixes themselves introduced — a
-guard skipped to match another path's semantics, a context gate that now
-returns empty for a legitimate caller. Everything else from the normal
-brief (spec, diff of the base, gate once, no implementer narrative,
-verdict JSON) stays.
+Round N+1 (after the dispatcher fixes round N's findings) is a FIX
+VERIFICATION, not a fresh audit. Give the reviewer:
+- the prior round's finding list (the union) — per finding: fixed or not,
+  and which regression test locks it (a test that stays GREEN when the fix
+  is reverted does not lock it; a finding with no such test is still open);
+- the **delta diff only** (`git diff <last-reviewed-sha>..<new-tip>`);
+- the defects-a-fix-can-introduce checklist: a guard skipped to match
+  another path's semantics, a context gate that now refuses a legal caller,
+  a rescuing `case` that swallows a real error, a test made vacuous.
+It does NOT re-audit the whole branch and does not take the spec again.
+Fresh child, same verdict JSON schema, same one-gate-run rule. Spawn ONE
+reviewer, not two — unless the fix delta itself touches authz, migrations,
+core queries or config (then the adversarial brief applies to the delta).
 
 **A FAIL whose findings are all mechanical (format cleanliness, dead
-scaffolding) is fixed in place, not parked.** The findings name no
-behaviour defect, the fix is one commit, and parking costs a fresh
-round anyway. Revert/fix on the branch, push, then dispatch a NARROW
-confirming review pinned to the new tip: its checklist is that delta
-diff only, `mix format --check-formatted` exit 0, the gate green, `git
-status --short` EMPTY after the gate run (the precommit alias runs `mix
-format` as a write, so a dirty tree after the gate proves the format
-fix is incomplete), and no new defect. Budget it small (10-15 calls,
-~10 min) — a confirm does not redo the full review. The confirm is a
+scaffolding) is fixed in place, as a normal fix-loop round.** The
+findings name no behaviour defect, the fix is one commit; fix it on the
+branch, push, then dispatch the round-N+1 delta reviewer pinned to the
+new tip. Its checklist is that delta diff only, `mix format
+--check-formatted` exit 0, the gate green, `git status --short` EMPTY
+after the gate run (the precommit alias runs `mix format` as a write, so
+a dirty tree after the gate proves the format fix is incomplete), and no
+new defect. Budget it small (10-15 calls, ~10 min). The reviewer is a
 fresh child, not the reviewer that raised the finding and not the
-dispatcher; a 10-call confirm beats a parked branch.
+dispatcher.
+
+**Applying the confirm's nits moves the tip again.** Every commit made after
+a PASS retires that verdict — including a nit fix or a docs commit. So when
+the confirm returns PASS with nits: apply them, push, then run ONE MORE tiny
+delta confirm (8-12 calls, ~6 min) pinned to the final commit before retiring
+the FW entry and merging. Do not retire the entry (or bump its `merge-sha`
+placeholder) while a confirm is still in flight: retirement marks `fixed`, and
+the `review-sha` it records must be the tip that had a PASS.
 
 ### Reviewer route and an empty verdict
 
@@ -469,19 +485,26 @@ empty verdict is not a "pass" and not a "fail" — it is a broken route, and Ste
 
 ```text
 verdict == "pass"             -> continue to Step 5a
-verdict == "fail"             -> Step 5b
+verdict == "fail"             -> Step 5b (fix loop: fix now, re-review delta, round N+1)
 unparseable / missing verdict -> Step 5b (treat as fail)
 schema_valid == false         -> Step 5b (treat as fail)
 ```
+
+A FAIL opens the FIX LOOP (Step 5b): the dispatcher fixes the round's findings
+on the branch and re-reviews the delta. Only if the round cap is reached with
+the gate still failing is the branch parked (Step 5c).
 
 ### If the child DIED, that is not a schema failure
 
 Check the child's exit reason before you re-steer. A provider error
 (429, "token plan usage limit", "not processed"), a budget cut, or a
-crash means **the child is gone and there is nothing to re-steer** —
-it will not answer another message. Go straight to the salvage path
-(Step 4b / `references/failure-writeback.md`): read the transcript,
-recover the findings, file them, park the branch.
+crash means **the child is gone and there is nothing to re-steer** — it
+will not answer another message. Go straight to the salvage path
+(`references/failure-writeback.md`): read the transcript, recover whatever
+findings it established, record them against that round in the FW entry,
+and treat the round as FAIL — the fix loop fixes them and a fresh delta
+reviewer runs the next round. Only a round that ends with no recoverable
+findings and no verdict at the cap parks the branch.
 
 Re-steer only when the child is ALIVE and its envelope was wrong.
 
@@ -540,11 +563,12 @@ Any finding with severity `blocker` or `major` forces `fail` even if the
 reviewer said `pass` — the dispatcher is the tiebreaker, not the
 reviewer's self-assessment. `minor` and `nit` findings do not block the
 merge. Each one still gets **its own short FW entry** filed in
-`~/vault/blackgem/future-work/<category>/` as part of the close-out (binding
-E9 in `.hermes/BINDINGS.md`): frontmatter + one sentence naming file:line + a
-`**Fix:**` line. The FW entry's Resolution section may also mention them, but
-the short entry is the record triage reads — a finding that lives only in a
-closed entry is never ranked again.
+`~/vault/blackgem/future-work/<category>/` (binding E9 in
+`.hermes/BINDINGS.md`): frontmatter + one sentence naming file:line + a
+`**Fix:**` line. File it **when the round raises it** — not at close-out —
+so a later round or a cap-park cannot lose it. The FW entry's Resolution
+section may also mention them, but the short entry is the record triage
+reads — a finding that lives only in a closed entry is never ranked again.
 
 Before accepting a PASS, the dispatcher checks the reviewer actually did
 the work:
@@ -636,16 +660,27 @@ grep for the placeholder proves none is left. Also: `spine-lint`'s
 subject to match, so the placeholder fails the lint until the fill-in
 commit lands — expected mid-flight, not a finding.
 
-## Step 5b — FAIL: file the findings, park the branch
+## Step 5b — FAIL: fix every BLOCKER/MAJOR finding now, re-review the delta, repeat to the cap
 
-The findings are durable work items, not chat text. They go **into the FW
-entry**, which is where the next session's triage looks.
+A FAIL is not a stop. The dispatcher that ran the gate fixes every
+BLOCKER and MAJOR finding of the round on the branch in the SAME session,
+pushes, and dispatches a fresh reviewer to check ONLY the fix delta
+(round N+1). Minor/nit findings do not block (see the fix loop below;
+E9 short entries). Then:
+PASS -> Step 5a. FAIL -> fix again. Repeat until PASS or the round cap
+(4 rounds, see below). Only at the cap is the branch parked and the entry
+marked `review-blocked` for the user.
+
+The findings are still durable work items, not chat text: each round's
+union list goes **into the FW entry's `## Review findings` section** (one
+subsection per round), so the trail survives a crash and the next session
+can read what was raised and what was done about it.
 
 ### Write the findings down CORRECTLY
 
-The write-back is the only thing the next session gets. A wrong
-write-back is worse than no write-back, because the next session
-trusts it and skips the work it was supposed to do. Four rules:
+The write-back is the record of the round. A wrong write-back is worse
+than no write-back, because the next reader trusts it and skips work it
+was supposed to do. Four rules:
 
 1. **Every finding makes it in.** Take the reviewer's finding list and
    walk it item by item. Do not drop one because it seems minor, and do
@@ -702,22 +737,86 @@ trusts it and skips the work it was supposed to do. Four rules:
    "re-verify before fixing". That note is for the next session — it is
    not a licence for this session to run a second review.
 
-### Then stop
+### The fix loop — same session, fresh reviewer per round
 
-The dispatcher that worked on the code does not fix the findings. Not
-in this session, not by re-dispatching the implementer, not by
-absorbing the fix itself. The findings are the NEXT session's work —
-a session that did not write the code, and therefore reads it without
-the blind spots that produced it. See `task-dispatch` Step 7b.
+On FAIL the dispatcher fixes the findings itself (or via the implementer
+child, one commit per finding or one commit for the round), on the branch:
 
-### The write-back opens a gate on all other work
+**Start the fix branch fresh when `development` has moved.** The FAIL
+writeback put a commit on `development` (the spine, the plan file), so
+the parked branch no longer fast-forwards — and it must stay as it is,
+because its SHA is what the round-1 verdict names. Cut
+`phase/X.Y.x-<slug>-fixes` from `development`, cherry-pick the parked
+branch's round-1 commits, then add the fix commits on top:
+
+```bash
+git checkout development && git pull --ff-only origin development
+git checkout -b phase/X.Y.x-<slug>-fixes
+git log --oneline development..phase/X.Y-<slug>     # the round-1 commits
+git cherry-pick <sha1> <sha2> ...                   # all of them, in order
+```
+
+Leave the parked branch and the `review-branch` field pointing at it; the
+round-2 verdict and the final merge name the new branch.
+
+1. **Fix every BLOCKER and MAJOR finding in the round's union list.** Walk
+   it item by item; an unfixed blocker/major fails the next round again.
+   Each behaviour fix ships a regression test that goes RED when the fix is
+   reverted.
+   **`minor` and `nit` findings do not block the merge.** Each one gets its
+   own SHORT FW entry (binding E9) **when the round raises it** — not at
+   close-out, so a later round or a cap-park cannot lose it. Fix one in the
+   loop only if it is a one-line thing you are already touching; otherwise
+   leave it to the short entry and move on. Do NOT let a minor finding
+   extend the loop.
+
+   To confirm RED without losing the working tree: `git stash push -q --
+   <the production files you edited>`, run the targeted test file with
+   your own `MIX_TEST_PARTITION`, read the failure list for the new test
+   names, then `git stash pop -q`. This is only safe while no reviewer is
+   running its gate in the repo (see Pitfalls) — a reviewer's
+   verify-by-revert still goes in a detached worktree.
+2. **Gate + checkers:** `mix precommit --seed 0` (own partition), then
+   `mix format --check-formatted`, `wiki-stale`, `spine-lint`; fix what
+   they report before the reviewer sees the tip. Commit identity is
+   `Your Name <you@example.com>` with the "Assisted by an AI assistant."
+   credit line.
+   Bump the spine's `review_round` (1-based) as each round starts so
+   `spine-lint`'s `review-round-cap` (cap 4) sees where the loop is. Do not
+   edit it to silence a FAIL that is actually firing.
+3. **Push the branch** and record the new tip SHA.
+4. **Round N+1 is a FIX VERIFICATION, not a fresh audit.** Dispatch ONE
+   fresh reviewer (adversarial only if the fix delta itself touches authz,
+   migrations, core queries or config). Its checklist is:
+   - the prior round's finding list — per finding: fixed or not, and which
+     regression test locks it (a test that stays GREEN when the fix is
+     reverted does not lock it);
+   - the **delta diff only** (`git diff <last-reviewed-sha>..<new-tip>`),
+     looking for defects the fixes themselves introduced (a guard skipped
+     to match another path's semantics, a gate that now refuses a legal
+     caller, a test that passes vacuously).
+   It gets the spec, the prior finding list, the delta diff, and the repo
+   rules — never the dispatcher's narrative.
+   **It does NOT re-run the full `mix precommit`** — the dispatcher ran it
+   green on this exact tip and pushed it; the delta reviewer runs only the
+   targeted test files (with its own partition) and checks `git rev-parse
+   HEAD == new tip` first (a moved tip is fail-closed, re-pin). Budget
+   ~20-30 calls, ~10-15 min. The delta brief is in
+   `references/reviewer-brief.md` ("Delta re-review brief").
+5. **Still FAIL after round N:** fix again, push, round N+1, until PASS or
+   the round cap. **PASS at any round ends the loop** -> Step 5a.
+6. **At the cap (4 rounds), park and escalate.** No further fix round.
+   Write the findings into the FW entry with `status: review-blocked`,
+   park the branch unmerged on origin, set the spine's `next_task` to
+   ESCALATE (to the user) and hand him the rounds side by side.
+
+### A cap-parked entry opens a gate on all other work
 
 A `review-blocked` entry is **tier-0 unfinished business** in
 `future-work-triage`: it outranks every fresh idea, bug, and feature —
 including a fresh blocker. While it is open, **no new FW feature or
-bugfix may be implemented**; the tier-0 fix comes first, in a fresh
-session, and it does not unblock the queue until its branch is merged
-into `development`.
+bugfix may be implemented**; the tier-0 fix comes first, and it does not
+unblock the queue until its branch is merged into `development`.
 
 That is deliberate, not punitive. New work built on top of unfixed
 review findings inherits them, and the review already told us they are
@@ -751,7 +850,11 @@ related:
 ```
 
 Append a `## Review findings (YYYY-MM-DD)` section. Format and worked
-example: `references/failure-writeback.md`.
+example: `references/failure-writeback.md`. When the fix loop ran, the
+section carries one numbered subsection per round (round 1 = the initial
+review; rounds 2-4 = each fix-verification delta), each with that round's
+finding list and the status of each finding after the next round
+(fixed / still open).
 
 3. **No FW entry?** The task was a pure build-sequence task. File a NEW
    entry in `~/vault/blackgem/future-work/bugs/` with the next free FW ID
@@ -786,9 +889,16 @@ git commit -m "docs(spine): the FW-065 review is blocked with N findings"
 git push origin development
 ```
 
+The vault repo has **no `origin` remote** (`git remote -v` lists only `app`,
+which points at the application repo). The entry commit is local only — do
+not try to push it, and say so in the report rather than retrying.
+
 7. **Spine:** `review_status: fail`, `last_review` line naming the FW
    ID, the finding count, the branch and the SHA. `current_task` stays
-   on the same task; `next_task` names the FW entry as the fix target.
+   on the same task; `next_task` names the FW entry as the fix target;
+   `backlog_gate` says OPEN naming the FW ID. Bring the plan file onto
+   `development` in the same commit if it lives only on the parked
+   branch — `current_task_plan` otherwise fails `spine-lint` F1.
 
 8. **Report to the user:** the findings, in one line each, with file
    refs. Say plainly that nothing was merged.
@@ -798,10 +908,11 @@ git push origin development
 ```text
 idea -> accepted -> promoted-to-task -> fixed-in-<branch>
                 |
-                +-> review-blocked   (independent review said no;
+                +-> review-blocked   (round cap (4) hit still FAIL;
                 |                     the entry stays in its open
                 |                     category folder, findings inline)
-                      -> promoted-to-task again (next session fixes it)
+                      -> the SAME session fixes, or a later session resumes
+                         the fix loop from the entry's Review findings
                       -> fixed-in-<branch> (lands)
 ```
 
@@ -811,72 +922,39 @@ surfaces at the top of the next session's ranking. It is deliberately
 entry legitimately has partial fix commits on disk — those are the
 attempt that was rejected, not a proof the bug is fixed).
 
-## Loop guard — the round cap
+## Loop guard — the round cap (4)
 
-The gate is a quality mechanism, not a treadmill. A review that keeps
-finding the same class of thing is telling you the SPEC is wrong, and no
-number of fix rounds will fix a wrong spec.
+The fix loop is bounded: **4 review rounds max** (round 1 initial review,
+rounds 2-4 fix-verification rounds). `review_round` in the spine state block
+counts rounds so far (1-based). `spine-lint`'s `review-round-cap` caps at 4.
 
-**Hard cap: 3 review rounds per FW entry.** The round number is recorded
-in the spine (`review_round`) and in the FW entry's history. On the **4th
-round the gate does NOT run** — the entry goes back to the user with the
-round-1 and round-3 findings side by side and a specific question:
-*is the spec wrong, or the approach?*
+- Round FAIL -> dispatcher fixes every BLOCKER/MAJOR finding, pushes, round
+  N+1 (Step 5b).
+- PASS at any round -> Step 5a, done.
+- After round 4 still FAIL -> **no round 5**. Park the branch, write the FW
+  entry `status: review-blocked` with every round's findings, set `next_task`
+  to ESCALATE (to the user), and hand the user the rounds side by side.
 
-**The cap counts CODE rounds only.** the user's call, 2026-12-07: doc-hygiene
-findings are handled by Step 2a's checkers before the reviewer is
-dispatched, so a round spent on citation drift no longer consumes the
-budget. When an entry is over the cap, the exit is to split the gate and
-run a code-only round, not to argue with the counter and not to merge
-unreviewed. FW-068 is the case this was written for: five rounds, 54
-findings, and the code underneath was never the problem.
-
-Before the cap is hit, these are the signals that the loop is going the
-wrong way and you should stop early rather than burn rounds:
-
-- **The finding count is not falling.** Round 1 = 12, round 2 = 9, round
-  3 = 13 is not convergence; it is a moving target. A gate whose finding
-  count oscillates is measuring the reviewers' mood as much as the code.
-- **The same finding keeps coming back** in a different wording. That is
-  one unresolved defect, not two — fix the root cause or the round will
-  keep producing it.
-- **The findings are about the DESIGN, not the implementation** ("this
-  state is reachable and wrong", "the authorization model has a hole").
-  An implementation fix cannot answer a design finding.
-
-When the cap fires, do NOT keep looping and do NOT quietly re-scope the
-entry to dodge the counter. The honest moves are: re-scope the FW entry
-against what the reviews actually said, or hand it to the user.
-
-**The cap is the user's tie-break, so he can lift it.** When the user explicitly
-orders the branch finished and merged after the cap is already past, run
-the gate anyway (one more round, code-only, same independence rules) and
-record in the spine that the round ran because he called it — do not
-silence the counter and do not refuse the order. The spine-lint
-`review-round-cap` FAIL stays visible as the record of where he
-overrode it. And when he says to come back only once it is closed, run
-the whole remaining chain without check-ins: gate, fix a mechanical FAIL
-in place and confirm it, close-out, merge, post-merge gate, push, one
-report.
-
-**Why the cap exists.** FW-068 went through five rounds (12 -> 9 -> 13
--> 12 -> 8 findings) with the backlog gate hard-blocked the entire time,
-and the spine at one point said "no escalation to the user" while this skill
-said escalate on the second block. Those two rules cannot both hold, and
-the loop silently ran to five rounds. The cap is the tie-break: the gate
-is a tool, and a tool that cannot be stopped is not a tool.
-
-**What "escalate" means concretely** (this is what the 4th round owes
-the user, in this order):
-1. The two finding sets, side by side, with the round each came from.
-2. Your read: which findings are the same defect in different words, and
-   which are genuinely new.
-3. A specific question — "is the spec wrong?" or "is the approach
-   wrong?" — not a status report.
+**What the park-and-escalate owes the user**, in this order:
+1. The finding sets per round, side by side, with the round each came from.
+2. Your read: which findings are the same defect in different words, which
+   are genuinely new (a count that does not fall is the signal).
+3. A specific question — "is the spec wrong?" or "the approach?" — not a
+   status report.
 4. The branch, parked, with its fixes. Nothing is thrown away.
 
-A **PASS** at any round ends the loop and the entry closes. The cap only
-bounds consecutive FAILs.
+**Why the cap exists.** FW-068 ran five rounds (12 -> 9 -> 13 -> 12 -> 8)
+with the backlog gate hard-blocked the whole time; a gate that cannot stop
+is not a tool. The cap makes the loop terminate: fix until it passes, and if
+it cannot pass in 4 rounds, the disagreement is about the spec or approach,
+which is the user's call.
+
+**the user's override.** When the user explicitly orders the branch finished and merged
+after the cap is past, run one more round anyway (same independence rules)
+and record in the spine that the round ran because he called it; leave the
+`review-round-cap` FAIL visible as the record. When he says to come back only
+once it is closed, run the whole remaining chain without check-ins: fix,
+re-review, close-out, merge, post-merge gate, push, one report.
 
 ## Pitfalls
 
@@ -970,11 +1048,10 @@ bounds consecutive FAILs.
      never produced one, and synthesizing a pass/fail it did not reach
      fabricates a review outcome — the one thing the gate exists to
      prevent. When the findings are concrete and probe-backed they are
-     still real evidence: file them in the FW entry as
-     `review-blocked`, park the branch, and let the next gate run
-     produce the verdict. Only reconstruct a verdict file when the
-     reviewer actually reached one (a `verdict` in its own final
-     message) and lost it to the envelope.
+     still real evidence: if the round was a delta re-review and the child
+     died before a verdict, treat the round's findings as the round's result
+     (fix them and run a fresh delta reviewer). Only when the child reached a
+     verdict and lost the envelope reconstruct it from the verdict file.
   2. Do not re-dispatch a whole review because the verdict envelope
      broke. The findings are probe-verified, and re-deriving them
      costs another 300+ tool calls.
@@ -1009,6 +1086,12 @@ bounds consecutive FAILs.
   `review-sha` stays the SHA the verdict describes; the entry and the
   spine also name the current tip and say that no verdict covers it.
   Recording only the pinned SHA makes an unreviewed tip look reviewed.
+- **Clean up the reviewers' detached worktrees when the round closes.**
+  Each reviewer creates its own detached worktree under scratch
+  (`rev-primary`, `rev-adversarial`) and may leave it behind. They pin
+  the reviewed SHA and clutter `git worktree list` on the checkout.
+  After the verdicts are in and before returning the checkout to
+  `development`: `git worktree remove --force <path>; git worktree prune`.
 - **Fail-closed.** Unparseable verdict, schema failure, a reviewer that
   crashed mid-run, a timeout — all of these mean "do not merge". Never
   infer a pass from silence.
@@ -1016,6 +1099,10 @@ bounds consecutive FAILs.
   merge can be red. `git reset --hard` back to the pre-merge SHA on
   `development` is the recovery; `development` is local at that point
   (nothing pushed yet).
+- **A FAIL is fixed in the same session — the branch is NOT parked mid-loop.**
+  The fix loop (Step 5b) fixes, pushes, re-reviews. Parking on the first FAIL
+  is the old behaviour and it stalls work for a whole session. Park only at
+  the round cap.
 - **Do not retire the FW entry before the gate passes.** Retirement
   means "fixed". If the review fails, the entry must stay in the open
   category folder with its findings.
@@ -1064,6 +1151,22 @@ bounds consecutive FAILs.
   that PRODUCED findings and lost its envelope.
 - **Do not file findings in chat only.** A finding that is not in the FW
   entry is a finding the next session will never see.
+- **A build-sequence row must not name a tip SHA or commit count that
+  the same branch will invalidate.** The row is a reviewed claim like
+  any other: a reviewer runs `git rev-list --count development..BRANCH`
+  and `git rev-parse` against it, and a row saying "N commits to tip X"
+  where the branch then adds a docs or wiki commit fails the round on a
+  stale tip. Either name the source commits by SHA and describe the
+  rest ("all commits by Your Name <you@example.com>: the round-1
+  commits <s1>..<s2>, the fixes <s3>, <s4>, and the close-out docs"), or
+  write the final count after the last commit — never a count you
+  already know is one commit short, and re-check it after every amend.
+  **And never let a docs commit message claim what the file does not
+  contain.** A subject like "row 6.7 names its final tip and commit
+  count" is itself a claim the reviewer checks against the row; if the
+  row names no tip, the subject is a false close-out claim and costs a
+  round. Either make the edit the subject describes, or describe what
+  the edit actually did.
 - **`review-blocked` is not `fixed-in-*`.** Do not `git mv` a
   review-blocked entry into `closed/`.
 - **A "close X as its duplicate when this lands" note in an entry is a
@@ -1082,11 +1185,13 @@ bounds consecutive FAILs.
       post-merge `mix precommit --seed 0` is GREEN, and origin has it.
 - [ ] On PASS: the FW entry is retired and its `## Resolution` names the
       review verdict.
-- [ ] On FAIL: nothing was merged into `development`, the FW entry is in
-      an open category folder with `status: review-blocked` and the
-      findings inline, the branch is still on origin, and the spine's
-      `next_task` names the FW entry.
-- [ ] On FAIL: `hermes skill run future-work-triage` ranks the
+- [ ] On FAIL mid-loop: the dispatcher fixed every BLOCKER/MAJOR finding of
+      the round on the branch (minor/nit -> E9 short entries), gate green,
+      pushed, and round N+1 reviewed the delta only.
+- [ ] Only at the round cap (4) still FAIL: nothing merged, FW entry in the
+      open category folder with `status: review-blocked` and the findings
+      inline, branch on origin unmerged, spine `next_task` = ESCALATE.
+- [ ] On cap-park: `hermes skill run future-work-triage` ranks the
       review-blocked entry in the top rows.
 
 ## References
@@ -1094,7 +1199,7 @@ bounds consecutive FAILs.
 - `references/reviewer-brief.md` — the primary and adversarial briefs
 - `references/failure-writeback.md` — writing findings back, and salvaging a reviewer that produced findings but no verdict
 - `references/claim-verification.md` — auditing the close-out claims: what the docs and comments say about the code
-- `scripts/fw-entry-sync.py` — derive one copy of an FW entry from the other and check the finding count in one pass. Run it as `python3 ~/.hermes/skills/blackgem-merge-gate/scripts/fw-entry-sync.py --app-copy <app> --vault-copy <vault> [--write]` (the file is not marked executable, so invoke it through python3).
+- `scripts/fw-entry-sync.py` — derive one copy of an FW entry from the other and check the finding count in one pass. Run it as `python3 ~/.hermes/profiles/hermes2/skills/blackgem-merge-gate/scripts/fw-entry-sync.py --app-copy <app> --vault-copy <vault> [--write]` (the file is not marked executable, so invoke it through python3).
 
 ## Related
 

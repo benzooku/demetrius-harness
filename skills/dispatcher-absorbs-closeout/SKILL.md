@@ -326,9 +326,11 @@ So, before adding anything to a half-finished review write-back:
 4. State both SHAs when the branch moved during the review: the pinned
    review SHA and the current tip, and say that no verdict covers the
    tip.
-5. Do NOT fix the findings and do NOT start another round. A second
-   review-block on the same entry escalates to the user — see
-   `blackgem-merge-gate` § "Loop guard".
+5. A half-written review round is finished by the dispatcher: fix the
+   round's findings, push, and run the next delta round (see
+   `blackgem-merge-gate` Step 5b fix loop). Only at the round cap (4)
+   still FAIL does the entry go `review-blocked` and escalate to the user —
+   see `blackgem-merge-gate` § "Loop guard".
 
 The write-back procedure, the count-reconciliation script and the
 lint invocation live in the `blackgem-merge-gate` skill under

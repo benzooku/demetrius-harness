@@ -97,7 +97,7 @@ The `cronjob` tool is a core model tool. Fields:
 | `name`           | for create      | Human-friendly label; shown in `hermes cron list`      |
 | `schedule`       | for create      | Cron expression: `0 15 * * 1-5` (CEST, local TZ)       |
 | `prompt`         | for create (agent mode) | Self-contained task — the cron session has no current-chat context. Include all rules inline. |
-| `script`         | for create (script-only) OR agent context-gathering | Path relative to `~/.hermes/scripts/` (the cron system copies, doesn't symlink). The `no_agent` jobs are the script's stdout. Agent-mode scripts feed stdout as context. |
+| `script`         | for create (script-only) OR agent context-gathering | Path relative to `<HERMES_HOME>/scripts/` — the ACTIVE profile's own scripts dir. For the default profile that is `~/.hermes/scripts/`; for a named profile it is `~/.hermes/profiles/<name>/scripts/` (the dir may not exist yet — create it, put the script there, `chmod +x`). `no_agent` jobs deliver the script's stdout; agent-mode scripts feed stdout as context. |
 | `workdir`        | optional        | Absolute path. Injects `AGENTS.md` / `CLAUDE.md` / `.cursorrules` from that dir as project context. The hourly heartbeat sets this so the agent gets the trading-service runtime rules. |
 | `no_agent`       | for create      | `true` for script-only; omit for agent mode. |
 | `deliver`        | for create      | `origin` / `local` / `all` / `platform:chat_id[:thread_id]`. Use `discord:1532820507722911804` for the trading channel. |
@@ -163,6 +163,44 @@ default per-platform toolset resolution. Manual run via
 have a deliberate, specific allowlist and you've verified the round-trip
 in `jobs.json` afterward. Default behavior (None) gives the job every
 tool the platform allows — usually what you want.
+
+## Jobs in a named profile (profiles have separate cron stores)
+
+Each Hermes profile owns its own cron store: `~/.hermes/profiles/<name>/cron/jobs.json`,
+`executions.db`, `output/`, `usage_audit.jsonl`. `hermes cron ...` acts on the
+`HERMES_HOME` in effect — a shell running inside profile `hermes2` edits hermes2's
+store; to target another store explicitly run `hermes --profile <name> cron ...` or
+set `HERMES_HOME` (`~/.hermes` for the default profile). The same job id
+often exists in BOTH stores (a distribution install copies the default profile's
+jobs into each profile), so confirm which store you just edited by reading that
+profile's `jobs.json`, not the default one.
+
+A distribution-installed job arrives paused with
+`paused_reason: "Installed from a profile distribution; review it, then resume."`.
+Review the prompt, then `hermes cron resume <id>` under the same `HERMES_HOME`.
+Resuming re-arms `next_run_at` and leaves the default profile's copy untouched —
+do not resume both stores for the same job or two schedulers race the same repo.
+
+When a job is ported from the default profile to a named one, three things break:
+
+- **Scripts are per-profile.** `script` resolves against `<HERMES_HOME>/scripts/`,
+  and the profile dir usually has none: the run fails with "Script not found" and
+  the default profile's copy is never consulted. Copy the script into
+  `<profile>/scripts/` (`chmod +x`) before enabling the job.
+- **Prompt paths are not profile-scoped.** `~/.hermes/skills/...`,
+  `~/.hermes/state/...` and `~/.hermes/state.db` in a prompt point at the DEFAULT
+  profile's files (the terminal's HOME is the real home), while the job itself runs
+  from the profile's own cron/state/scripts. Rewrite every profile-local path in the
+  prompt to an absolute path under `~/.hermes/profiles/<name>/...` — skills,
+  triage script, subagent-prompt template, in-flight marker, state.db.
+- **Housekeeping files must agree on one home.** An in-flight marker or watchdog
+  dedupe file written under the default profile's state dir is invisible to the
+  guard script the job runs if the guard reads `$HERMES_HOME/state/...`. Keep
+  marker, guard and watchdog reading the SAME profile state dir.
+
+Edit the prompt through `hermes cron edit <id> --prompt <text>` (argv list, with the
+profile's `HERMES_HOME`); it preserves schedule, state and `next_run_at`. Re-read
+`jobs.json` in that profile to confirm the new text landed and `enabled: true`.
 
 ## Debugging a failing cron — the 4-step recipe
 
@@ -327,11 +365,15 @@ confirm the regular schedule is still healthy.
   the 2026-08-09 incident: `0 9-22 * * 1-5` written in UTC fires
   03:00-16:00 ET and missed pre-market for an entire week's worth of
   session.
-- **Scripts in the repo are NOT auto-synced to `~/.hermes/scripts/`**.
-  The cron system runs from `~/.hermes/scripts/`, and Hermes rejects
+- **Scripts in the repo are NOT auto-synced to `<HERMES_HOME>/scripts/`**.
+  The cron system runs from the active profile's scripts dir
+  (`~/.hermes/scripts/` for the default profile;
+  `~/.hermes/profiles/<name>/scripts/` for a named profile — which
+  usually does not exist until you create it), and Hermes rejects
   symlinks that resolve outside that dir. Edit the script in the repo,
   then `bash ~/repos/<service>/scripts/sync_to_hermes.sh` (or copy by
-  hand). Drift between repo and cron scripts is a real footgun.
+  hand) into the dir of the profile that owns the job. Drift between
+  repo and cron scripts is a real footgun.
 - **Don't combine `[SILENT]` with content** in the agent's final
   response. The cron system will deliver `[SILENT]` as the entire
   message — anything after it gets cut. The cron prompt should make
@@ -429,12 +471,11 @@ confirm the regular schedule is still healthy.
 - **A cron cannot run while the host sleeps, and a missed tick is skipped, not queued.** `catch_up` defaults to false for recurring jobs. Before promising unattended overnight coverage, check that the machine will stay awake (`systemctl is-active sleep.target suspend.target`), and say plainly when the coverage is best-effort rather than reliable.
 - **An unattended run needs a queue file, not a long prompt.** The prompt states the hard rules and the liveness recipe; a separate file in a git repo holds the queue, the constraints, and an append-only log. Each tick reads both, does one bounded step, appends one factual line, and commits. This keeps the prompt stable while the queue moves, gives the human one file to read in the morning, and leaves an auditable trail when a tick is wrong. Worked shape: [`references/supervisor-queue-pattern.md`](references/supervisor-queue-pattern.md).
 - **Cron sessions are one-shot and are charged against
-  `delegation.oneshot_max_children`.** A job that fans out an
-  implementer plus a reviewer needs two children; the default ceiling of
-  2 leaves zero slack, so the moment the job needs a third (a salvage
-  reviewer after a FAIL) it is capped instead of completing. Raise the
-  ceiling before creating such a job and size it for the WORST case path
-  — see `references/cron-create-cli.md`.
+  `delegation.oneshot_max_children`.** The default ceiling of 2 leaves zero
+  slack. Size it for the WORST case path of the job's workflow: with the
+  blackgem fix loop (binding F6: implementer + 2 round-1 reviewers + up to
+  3 delta reviewers + 1 confirm = ~7) 12 leaves headroom. See
+  `references/cron-create-cli.md`.
 - **A scheduled agent job that touches a shared repo needs a no-op
   guard**, and the no-op must be a REPORTED outcome, not a silent skip —
   see `references/cron-create-cli.md`.

@@ -235,15 +235,24 @@ cached per process, and the serving process must be force-rescanned.
 - **Check which sub-blocks survived a block removal** by grepping the
   persisted prompt for each block's marker string. Reading the config tells
   you what you set, not what the model received.
-- **A config block that no running code reads is not a brake.** Before
-  believing a limit is enforced, confirm the code path that consumes the key
-  actually runs in the serving process. On this host `verification_budget:`
-  (40 tool calls / 8 builds per turn) is read only by the
-  `verification-budget` plugin, whose hooks never register in the live agent,
-  so the block is inert. The brakes that really fire are
-  `agent.execution_guidance` (strips the mandate from the prompt) and
-  `tool_loop_guardrails.hard_stop_enabled: true`. A key that nothing reads
-  looks exactly like a working limit until you assert on a live session.
+- **Verify a limit's code path actually runs in the serving process — and
+  check the profile that serves you.** A config block no running code reads
+  is not a brake: before believing a limit is enforced, confirm the code path
+  that consumes the key runs in the live process. The `verification-budget`
+  plugin IS loaded in the hermes2 profile and enforces
+  `verification_budget.max_tool_calls_per_turn`: it hard-blocks the turn
+  mid-work at the configured value ("Blocked by verification-budget: this
+  turn has already made N tool calls (budget N)"). It reads the raw config
+  dict via `load_config_readonly`, so raise it with
+  `hermes config set verification_budget.max_tool_calls_per_turn N` — the CLI
+  prints "'...' is not a recognized config key — it was saved anyway" because
+  the key is not in the defaults schema, and that warning is cosmetic for a
+  plugin-read key. The hooks do not register in every profile; check the
+  profile's own config before assuming the block is inert or enforced. The
+  other brakes that fire are `agent.execution_guidance` (strips the mandate
+  from the prompt) and `tool_loop_guardrails.hard_stop_enabled: true`. A key
+  that nothing reads looks exactly like a working limit until you assert on
+  a live session.
 - **A run of different failing commands never halts**, only identical args
   do. If the spiral varies its command, layer 2 will not catch it; layer 3
   (budgets) is the backstop.

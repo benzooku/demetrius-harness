@@ -246,6 +246,74 @@ must agree on tuple order — the fix is in the join-table branch,
 NOT in `from_db_key/1` (which has downstream callers like
 `to_action/1` that depend on `{resource, action}` shape).
 
+## New write paths: re-check membership, not just the scope struct
+
+A `%Scope{}` is a **snapshot taken at mount**. `Bg.Authz.scope_for!/2`
+loads the `organization_member` row once, and a LiveView keeps that
+struct in `socket.assigns.scope` for its whole lifetime. So a member
+removed from the org after the page mounted still passes
+`Authz.assert_can!(scope, :task, :assign)` (their `org_role` struct is
+still in the scope), and a new write path that trusts the scope alone
+will persist writes for a non-member.
+
+When you add a fourth (or Nth) function that writes a user FK
+(`assignee_user_id`, `author_user_id`, ...), grep the sibling write
+paths for the membership guard they already call — in blackgem that is
+`assert_assignee_in_org!/2` in `Bg.Tasks` — and call it in the new path
+before the write. The guard is a DB check, so it also catches a stale
+scope. Pattern:
+
+```elixir
+def claim_task(%Scope{user: %User{} = user} = scope, %Task{} = task) do
+  Authz.assert_can!(scope, :task, :assign)
+  scoped = fetch_task!(scope, task.id)      # tenant scope
+  assert_assignee_in_org!(scope, user.id)   # membership, DB truth
+  ...
+end
+```
+
+Also handle the scope with **no user**: `Bg.Authz.system_scope_for_org/1`
+returns `%Scope{user: nil, organization_member: %{org_role: owner...}}`,
+which passes the owner short-circuit in `can?/3` and then crashes on
+`scope.user.id` with `BadMapError`. Match `%Scope{user: %User{} = user}`
+in the head and add a second clause that raises `Bg.Authz.Forbidden` —
+not `Authz.assert_can!(%Scope{}, ...)`, which re-crashes.
+
+## A conditional `update_all` returning 0 rows is ambiguous — classify it
+
+An atomic claim/redeem shaped `Repo.update_all(... where: is_nil(col) ...)`
+returns `{0, _}` for three different causes: someone else won the race,
+the row was deleted, or the row moved to another org. Returning one
+error atom for all three makes the caller flash the wrong message ("already
+assigned" for a task that no longer exists). After a zero-row result,
+re-read the row org-scoped and branch:
+
+```elixir
+if Repo.exists?(from t in Task, where: t.id == ^id and t.organization_id == ^org_id) do
+  {:error, :already_assigned}
+else
+  {:error, :not_found}
+end
+```
+
+And the re-read after a committed `update_all` must not use the raising
+getter (`get_task!/3`) — a row deleted in the gap would raise out of a
+function that already wrote. Use `Repo.one/1` and return
+`{:error, :not_found}` when it is nil.
+
+## Rescue only the pre-write refusals
+
+In a LiveView `handle_event` that calls a context function which both
+pre-checks (raises `Forbidden` / `NoResultsError`) and writes, narrow the
+`rescue` to the pre-write refusal only. `rescue [Forbidden, NoResultsError,
+ArgumentError]` around the whole call also catches a post-commit re-read
+failure (`NoResultsError`) or an emit-chain `ArgumentError`, so a write
+that LANDED is reported to the user as "you are not allowed" — and they
+retry. Pattern: have the context return `{:error, :not_found}` for the
+post-write vanished-row case instead of raising, and rescue only
+`Forbidden` (plus pre-write `NoResultsError` distinguished by the
+message when the context raises it).
+
 ## Where the fix lives
 
 Phase-3 / Task 3.x for the cross-tenant write context fix (a

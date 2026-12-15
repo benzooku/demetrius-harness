@@ -55,6 +55,28 @@ What the UIs show, in case the question is "can I see this in the desktop app":
 | Sidebar/dashboard/list | subagent runs nested under parent, only when `sessions.show_subagents: true` (default `false`, per-profile) | off by default; they are hidden as machinery |
 
 `hermes config set sessions.show_subagents true` turns the sidebar listing on.
+The key is read per request from the profile's OWN config (`show_subagent_sessions`
+in `hermes_cli/session_listing.py`), and only the gateway surface honours it:
+`tui_gateway/methods_session.py` passes it to the store as `include_subagents`,
+so the desktop sidebar and dashboard nest the children under their parent.
+`hermes sessions list` on the CLI does not consult the key, so after enabling it
+the CLI still shows only parent rows. Do not read that as the setting failing to
+apply and do not go hunting in the CLI path to "make it work" — say it takes
+effect in the desktop sidebar, not the CLI.
+
+**A desktop on another machine is a CLIENT and needs no local change.** It
+connects over the network to the backend process on the host that owns the
+profile (`hermes serve` or `hermes dashboard`, plus the gateway running as
+`hermes gateway run`), and the sidebar it renders is that host's session list.
+The flag is read on the host, per request, from the host's profile config
+(signature-keyed by mtime, and the sidebar cache key includes the flag), so
+toggling it there applies to every remote desktop on reload — no restart, no
+edit on the client machine. Tell which host a desktop is pointed at before
+answering: `dashboard-auth.log` records `ws_ticket_minted` with the client IP,
+the dashboard listens on 9119, and `ss -ltnp | grep 9119` names the process.
+The only case needing a client-side change is a desktop running a profile
+LOCAL to its own machine; that profile's config decides then.
+
 When the user asks for "subagent info in a better way", give him the three above
 first and name the true gap (no UI renders `context`), then offer a small
 desktop-plugin page over `state.db` rather than claiming a plugin exists.

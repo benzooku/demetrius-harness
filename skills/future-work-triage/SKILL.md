@@ -73,10 +73,12 @@ idea → accepted → promoted-to-task → fixed-in-<branch>
                                           the branch is parked, unmerged)
 ```
 
-`review-blocked` is the `blackgem-merge-gate` failure state: an
-independent reviewer subagent rejected the fix attempt, and the findings
-were written into the entry as `## Review findings`. It is in the default
-status filter.
+`review-blocked` is the `blackgem-merge-gate` **cap** state: the fix loop ran
+its maximum 4 rounds and the gate still FAILed, so the branch is parked and
+the entry is escalated to the user with every round's findings in
+`## Review findings`. (A FAIL inside the round cap does NOT set this status —
+the dispatcher fixes and re-reviews the delta in the same session; binding
+F6.) It is in the default status filter.
 
 ### Triage ranks in TWO tiers, not one score
 

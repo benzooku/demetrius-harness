@@ -4,7 +4,9 @@ Companion to `references/verify-by-revert-anchor-placement.md`,
 which documents the **stub-anchor** and **pass-by-wrong-reason**
 shapes that don't fit the original 4-check audit recipe. This
 file is the structured playbook for handling each shape when
-encountered during close-out.
+encountered during close-out. Shape 3 also covers how to lock a
+branch that only another process can reach mid-call (Ecto
+telemetry hook).
 
 ## Shape 1: stub-anchor (the guard doesn't exist anywhere)
 
@@ -178,6 +180,70 @@ the opposite order would fail). The fix is to write the test
 with three inserts in an order that exposes the bug if the
 table is the wrong mode, OR to use `:ets.match_object/2` to
 verify the count.
+
+## Shape 3: unreachable race branch (the only path that mutates mid-call is another process)
+
+**Symptom.** A context function has a branch that only executes when the
+row changes between two statements of the same call: a conditional
+`Repo.update_all` that matches 0 rows because the row was deleted after
+the precondition read, or a post-update re-read that returns `nil`
+because the row vanished after the write. A test cannot reach those
+branches by arranging state before the call — the pre-write
+`fetch_task!/2` raises first, and the suite stays GREEN when the branch
+is deleted. The reviewer's correct finding is "fixed but not
+test-locked".
+
+**Fix: interleave from an Ecto telemetry handler.** `Repo` emits
+`[:bg, :core, :repo, :query]` for `Bg.Core.Repo` (the prefix is
+`Module.split(repo)` underscored, plus `:query`). Attach a handler that
+runs in the CALLING process — so a `Repo.delete_all` inside it lands on
+the very next statement — and fire it on the first query that matches
+the phase you need:
+
+```elixir
+defp delete_task_on_query(task_id, pred) do
+  handler_id = "race-#{System.unique_integer([:positive])}"
+  flag = :"race_done_#{handler_id}"
+
+  :telemetry.attach(handler_id, [:bg, :core, :repo, :query], fn _event, _m, meta, _cfg ->
+    # Explicit comparison: `not Process.get(flag)` RAISES on nil ->
+    # telemetry catches it, DETACHES the handler, and the test passes
+    # vacuously. See the trap below.
+    if Process.get(flag) != true and pred.(meta) do
+      Process.put(flag, true)
+      Repo.delete_all(from t in Task, where: t.id == ^task_id)
+    end
+  end, nil)
+
+  handler_id
+end
+```
+
+Then detach the handler with `on_exit(fn -> :telemetry.detach(handler_id) end)`
+registered inside the helper, not as a trailing statement in the test — a
+failing assertion (the exact case the test exists for) would otherwise leave
+the handler attached globally for the rest of the run. Lock BOTH orderings
+with two tests:
+
+- delete between the precondition read and the update -> `{:error, :not_found}`
+  (revert the discriminator to a bare `{:error, :already_assigned}` -> RED);
+- delete between the update and the re-read -> `{:error, :not_found}`
+  (revert the `nil` branch to `raise` -> RED).
+
+**Trap that makes the test vacuous.** Anonymous telemetry handlers that
+raise are caught by `:telemetry`, which logs "Handler ... has failed and
+has been detached" and keeps going. `not Process.get(key)` raises
+`ArgumentError` when `key` is nil (an unset process dictionary value is
+`nil`, not `false`), so the handler dies on its first invocation, the
+delete never runs, and the test passes for the wrong reason. Always
+`Process.get(flag) != true`. And check the hook actually fired once with a
+throwaway probe (`send(parent, {:hit, ...})` + `assert_receive`) before
+trusting the RED/GREEN matrix.
+
+**Close-out wording.** "Locked" means the test goes RED when the
+production hunk it covers is reverted. A test that merely exercises the
+branch (or the pre-write refusal's cousin) is not a lock, and a reviewer
+will say so.
 
 ## See also
 

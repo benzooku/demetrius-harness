@@ -23,7 +23,7 @@ agent:
 goals:
   max_turns: 40
 verification_budget:
-  max_tool_calls_per_turn: 100
+  max_tool_calls_per_turn: 250
   max_build_runs_per_turn: 8
   models:
     - gpt
@@ -55,7 +55,7 @@ skills:
 delegation:
   max_iterations: 400
   reasoning_effort: medium
-  oneshot_max_children: 4
+  oneshot_max_children: 12
   provider: minimax
   model: MiniMax-M4
   base_url: https://api.minimax.io/anthropic
@@ -167,5 +167,7 @@ voice:
   voice_chat_mode: chained
 tts:
   provider: minimax
+  minimax:
+    model: speech-02-turbo
 sessions:
   show_subagents: true

@@ -146,11 +146,12 @@ event catalog. Not merge-blocking on its own.
 ```
 
 **The heading format is load-bearing: the severity token is BARE and
-UPPERCASE.** The counting script below matches
-`^### (\d+)\. (BLOCKER|MAJOR|MINOR) — `, so a heading written as
-`### 1. [major] ...` matches neither that script nor `spine-lint`'s
-severity breakdown, and the finding silently drops out of the count.
-Write `### 1. MAJOR — <file:line> — <title>` and number the headings
+UPPERCASE.** `spine-lint` counts headings with `^###\s+(\d+)\.` and
+reads severities with `N (blockers?|majors?|minors?|criticals?|nits?)`,
+so a heading written as `### 1. [major] ...` drops out of the count, and a
+NIT finding's heading counts toward the total like any other. The
+counting script below must match `BLOCKER|MAJOR|MINOR|NIT`. Write
+`### 1. MAJOR — <file:line> — <title>` and number the headings
 sequentially from 1.
 
 ## When the reviewer produced findings but no verdict
@@ -318,6 +319,16 @@ body: "5 findings from the primary reviewer, 4 from the adversarial
 reviewer" tells the next session which are unaddressed. "9 findings"
 does not.
 
+**The union dedupes; it does not sum.** When both reviewers report the
+same defect (same file, same mechanism, different wording), it is ONE
+heading with both attributed, e.g. `(raised by both reviewers)`. A
+primary list of 3 and an adversarial list of 5 with 2 overlapping is 6
+headings, not 8, and the frontmatter `review-findings:` / spine /
+commit-subject count is the HEADING count. State the arithmetic in the
+section intro ("6 distinct findings — union of both lists; N primary,
+M adversarial, K both") so a later reader can reconcile it against the
+two original verdicts without re-reading them.
+
 ### Count the entry's headings — never trust prose about the count
 
 Prose drifts. The entry's own body is the only thing a later session
@@ -334,7 +345,7 @@ import re
 p = "~/vault/blackgem/future-work/behaviour/07-task-assignee-ui.md"
 t = open(p).read()
 sec = t[t.find("## Review findings"):]
-heads = re.findall(r'^### (\d+)\. (BLOCKER|MAJOR|MINOR) — (.+)$', sec, re.M)
+heads = re.findall(r'^### (\d+)\. (BLOCKER|MAJOR|MINOR|NIT) — (.+)$', sec, re.M)
 from collections import Counter
 c = Counter(h[1] for h in heads)
 print(f"total={len(heads)}  {dict(c)}")
@@ -427,6 +438,24 @@ last_review: "2026-10-26 — FW-065 — FAIL (2 reviewers, 1 major + 1 minor fin
 ```
 
 `current_task` stays on the same task. `next_task` names the FW entry.
+Set `backlog_gate: "OPEN — <FW-ID> is review-blocked (tier-0); fix it
+before any new FW work."` so the gate reads from the spine as well as the
+triage, and point `next_task_name` at the FW entry too (the `gate-target`
+check joins those fields).
+
+**Carry the plan file onto `development`.** The task's plan file is
+committed on the phase branch, so `current_task_plan` in the spine on
+`development` points at a file that does not exist there and
+`spine-lint`'s `F1` check FAILS. In the same write-back commit on
+`development`, restore it from the parked branch:
+`git show origin/<branch>:.hermes/plans/<plan>.md > .hermes/plans/<plan>.md`
+so the fix session has the spec and the pointer resolves.
+
+**The vault repo is local-only.** `~/vault/blackgem` has no `origin`
+remote (its only remote, `app`, points at the app repo). Commit the
+entry there and do not run `git push origin` for the vault; the
+write-back is a local commit in that repo. Push only the app repo's
+`development` commit.
 
 ## Run the lint on the canonical corpus, and watch the byte budget
 

@@ -6,6 +6,13 @@ git repo with `distribution.yaml` at its root, installed with
 `hermes profile install <source> --name <name>`. The source is a local directory or a
 git URL (`github.com/user/repo`, `https://`, `git@`, `ssh://`, `git://`).
 
+the user calls this repo the **migration repo**; on this host it is
+`~/repos/hermes-distribution` (remote `git@github.com:your-handle/demetrius-harness.git`).
+"update the change in the migration repo" means: commit the same change to that repo,
+authored the user the user, pushed to master. The plan/log repo `~/repos/agent-harness` has
+NO remote, and `git push` there prints its usage string and **exits 0** — check
+`git remote -v` first, and never read that exit code as a completed push.
+
 The manifest and installer behaviour live in `hermes_cli/profile_distribution.py`.
 Read it before asserting what a distribution can and cannot carry.
 
@@ -145,6 +152,13 @@ against a name set, plus a suffix set for bytecode:
   NEWER than the live profile: a fix committed to the repo and never applied back
   would be reverted by a blind sync. Leave such a file out of the automated sync and
   say why in the script.
+- **The sync writes every drifted file at once, so split the commit.** Running
+  `scripts/sync-from-profile.sh` for one config key also rewrites any skill that
+  drifted since the last sync and pulls in new top-level config blocks from later
+  profile changes (a `tts:` section can land beside your one key). Read
+  `git diff --stat` and `git diff -- config.yaml` first, then commit the intended
+  change on its own and the incidental drift as a second commit — otherwise the log
+  shows no separation between what you meant to migrate and what came along.
 - **Classify the drift in one programmatic pass before touching anything.** A blind
   mirror of a drifted profile pulls in hundreds of unrelated files and buries the
   real change. Sort every file into identical / scrub-equal / real-drift /

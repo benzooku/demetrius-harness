@@ -146,6 +146,7 @@ session.
   the bottom of that file (`grep -n "expected_call"` → write test
   → revert → re-apply) is the discipline that catches the gap.
   Captured from blackgem_v2 Task 3.3 (2026-08-13).
+- **You're wrapping a context call in `rescue` inside a LiveView `handle_event`** — rescue only the PRE-write refusals (`Forbidden`, the org-scoped `NoResultsError` from the fetch). If the context commits a write and then re-reads or emits, an exception from that later step must not be rescued into a permission-denial flash: return an error tuple from the context (e.g. `{:error, :not_found}`) and map it in the handler. Also don't rescue `ArgumentError` around a context call — it would only come from the emit chain after the write. Every handler branch that reloads `:task` must rebuild the assigns derived from it (form + options), or the page shows a stale selection after a lost race. A helper that rebuilds those assigns must keep the mount's permission guard (`if can_assign, do: options(...), else: []`), or the guard lives only on the mount path and a future caller of the helper renders a populated option list.
 - **You're writing or reviewing an Ecto schema's `changeset/1`**
   and the field has a `default:` — read
   `references/ecto-schema-changeset-anomaly.md` § "The `cast/3`
@@ -457,10 +458,15 @@ For tailwind / esbuild rebuilds to take effect, assets must be built once:
   Captured from blackgem_v2 Task 3.9 (2026-08-15).
 - `references/verify-by-revert-anchor-shapes.md` — the
   **stub-anchor** shape (the guard doesn't exist anywhere;
-  build it into the test stub) and the **pass-by-wrong-reason**
+  build it into the test stub), the **pass-by-wrong-reason**
   shape (the anchor target's input triggers a different clause
   than the guard modifies; add a parseable/parseable-or-correct-
-  mode fixture). Companion to
+  mode fixture), and the **race-branch** shape (a branch only
+  another process can reach mid-call — lock it with a
+  `[:bg, :core, :repo, :query]` telemetry hook, and never use
+  `not Process.get(flag)` in the handler: it raises on nil and
+  telemetry silently detaches the handler, leaving the test green).
+  Companion to
   `references/verify-by-revert-anchor-placement.md` which
   covers the standard 4-check audit shape. Captured from
   blackgem_v2 Task 3.6 (2026-08-14). Updated 2026-08-14 with the

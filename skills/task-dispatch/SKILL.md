@@ -295,9 +295,10 @@ unmerged. The branch is the ground truth about whether the work landed.
 2. The findings in the entry's `## Review findings` section are the
    acceptance criteria for that dispatch. Read them; do not re-derive them
    and do not carry them over from memory.
-3. The fix runs in a **fresh session**, not in the session that wrote the
-   code that was rejected. That is the whole point of the review gate (see
-   the merge-gate skill).
+3. The entry is `review-blocked` only at the round cap (4) — a FAIL inside
+   the cap is fixed and delta-re-reviewed in the SAME session (binding F6,
+   merge-gate Step 5b). So the remaining findings ARE for a fresh session:
+   read them, fix them, and re-enter the gate at the next round.
 4. Every tier-0 entry must be fixed **and** its branch merged before the
    gate opens. Fixing one does not unblock the others — each branch merges
    separately. So the gate stays open until the LAST one lands.
@@ -713,15 +714,20 @@ summary), reads a structured verdict, and then either merges or writes
 the findings into the FW entry.
 
 ```text
-subagent returns -> Step 7a verify -> Step 7b merge gate
+subagent returns -> Step 7a verify -> Step 7b merge gate (round 1)
                                           |
                                     PASS  |  FAIL
                                           v     v
-                              close-out + merge   findings into the FW
-                              (integration branch) entry, branch parked
-                                                  |
-                                                  v
-                                            THIS SESSION STOPS
+                              close-out + merge   fix every BLOCKER/MAJOR
+                              (integration branch) branch now, push, fresh
+                                                  reviewer checks the DELTA
+                                                  (round 2)
+                                                    | PASS          | FAIL
+                                                    v               v
+                                              close-out+merge   fix again, round 3
+                                                                ... until the
+                                                                round cap (4)
+                                                                -> park + ESCALATE
 ```
 
 The gate is what makes "merge into development" mean something. A
@@ -734,79 +740,64 @@ dispatch a fresh reviewer subagent with the same independence rules
 (spec + diff, no implementer narrative), require a structured verdict,
 and treat an unparseable verdict as a fail.
 
-#### The review evaluates code that is ALREADY WRITTEN
+#### The reviewer judges finished code; a FAIL is then FIXED in this session
 
 This is the point of the gate, and it is easy to get wrong.
 
 The reviewer is looking at finished code and judging it. It is **not**
-a feedback channel to the coding agent, and it is **not** a second
-opinion the implementer is supposed to act on in the same session. The
-implementer already made its decisions; a reviewer that could read
-those decisions would just agree with them. That is why the reviewer
-gets the spec and the diff and **never** the implementer's summary.
+a feedback channel to the coding agent during its implementation. The
+implementer already made its decisions; a reviewer that could read those
+decisions would just agree with them. That is why the reviewer gets the
+spec and the diff and **never** the implementer's summary.
 
-So the flow is strictly one-directional:
+But once the verdict is FAIL, the job is not over. The flow is:
 
 ```text
-implement -> commit -> verify -> REVIEW -> (findings written down)
-                                              |
-                                              v
-                                     a FUTURE session, fresh mind,
-                                     fixes what the review found
+implement -> commit -> verify -> REVIEW round 1
+                                    | PASS -> close-out + merge
+                                    | FAIL -> fix every BLOCKER/MAJOR finding on the branch
+                                              (this session, same branch),
+                                              push, FIX VERIFICATION round 2
+                                              on the DELTA only
+                                                | PASS -> close-out + merge
+                                                | FAIL -> fix, round 3 ...
+                                                          -> round cap (4):
+                                                             park + ESCALATE
 ```
 
-**A review produces findings. It does not produce work for this
-session.** On FAIL, the findings go into the future-work entry that
-the task was implementing (or a new FW entry if the task had none),
-with status `review-blocked` and the findings inline. That entry is
-what the next session's triage surfaces — findings that live only in
-the chat are findings nobody fixes.
-
-#### After the review, this session stops
-
-Once the review has come back and the findings are written down, the
-dispatch agent that worked on the code **does no further work on it**:
-
-- **Do not fix the findings.** Not the blocker, not the cheap major,
-  not the one-line fix. Not even "while I'm here". The next session
-  reads the code without the implementer's blind spots, and a fix
-  written by the agent that already got it wrong inherits the same
-  blind spots.
-- **Do not re-dispatch the implementer** to fix its own findings. Same
-  reason — plus a second pass over the same context by the same agent
-  is the definition of not having a fresh mind.
-- **Do not open a second review cycle** to see whether the fix "looks
-  right". That is the next session's dispatch, with its own gate.
-- **Do not soften the findings** on the way into the entry. The
-  reviewer's severities are what the triage ranks on.
-- **Do not re-verify the findings.** The reviewer's finding list IS the
-  record of what is wrong with the branch. Do not re-run its probes, do
-  not re-read the code to decide whether a finding is still true, do not
-  try to prove one is a false positive before writing it down. The review
-  is pinned to a SHA; the entry records that SHA and the next session
-  re-checks the findings when it fixes them. Re-verifying here costs an
-  hour of tool calls and either re-derives the same findings or
-  contradicts an independent reviewer with no new evidence. If a
-  finding's evidence is thin, write it down as thin and mark it
-  "re-verify before fixing".
-
-What the dispatcher DOES do after a FAIL:
-
-1. Write the findings into the FW entry — every one of them, with
-   their evidence (see `$MERGE_GATE_SKILL` Step 5b and that skill's
-   `$MERGE_GATE_SKILL/references/failure-writeback.md`).
-2. Make the FW entry, the spine's `last_review` line, and the commit
-   subject all state the **same finding count**. Two different numbers
-   for one review is how findings get silently dropped.
-3. Set `review_status: fail` and point `next_task` at the FW entry.
-4. Park the branch on origin, unmerged, with its SHA named in the
-   entry so the next session can cherry-pick the good commits.
-5. Report to the user and stop.
+**The fix loop rules:**
+- The dispatcher (or the implementer child it re-dispatches) fixes every
+  BLOCKER and MAJOR finding of the round's union list on the branch before
+  the next review. `minor`/`nit` findings do not block: each becomes a short
+  FW entry (E9) when its round raises it, unless trivially fixed in passing.
+  A behaviour fix ships a regression test that goes RED when reverted.
+- `mix precommit --seed 0`, `mix format --check-formatted`, `wiki-stale`,
+  `spine-lint` all green on the tip before the next reviewer is dispatched.
+- Round N+1 is a **FIX VERIFICATION**: ONE fresh reviewer, checklist = the
+  prior round's findings (fixed? which test locks it?) + the delta diff
+  (`git diff <last-sha>..<new-tip>`) + defects a fix can introduce. Not a
+  fresh audit of the whole branch. Two reviewers only if the delta itself
+  touches authz / migrations / core queries / config.
+- The review is still pinned to a SHA (`review-sha`), and the delta review
+  is pinned to the last-reviewed SHA -> new tip.
+- **Round cap = 4.** PASS at any round ends the loop. Still FAIL after
+  round 4: no round 5 — write the findings into the FW entry with
+  `status: review-blocked`, park the branch on origin unmerged, set
+  `review_status: fail`, `next_task` = ESCALATE (to the user) with the rounds
+  side by side (see `$MERGE_GATE_SKILL` "Loop guard").
+- Do **not** soften the reviewer's severities on the way into the entry.
+- Do **not** re-verify the findings before fixing them: the reviewer's list
+  IS the record. The review is pinned to a SHA; if the branch moved since,
+  the dispatcher fixes from the fresh tip and the delta reviewer covers the
+  change. (Re-running the probe matrix to double-check is wasted budget —
+  fix from the list, prove with the regression test.)
+- Do **not** park the branch or stop the session on a FAIL that is still
+  within the round cap. Parking is the cap's outcome, not a FAIL's.
 
 The mechanical close-out of a **PASS** (tick the row, retire the FW
-entry, merge, push) is not "further work on the code" — the review
-approved that code, so landing it is the point. The stop rule is about
-*fixing findings*, not about finishing an approved merge.
+entry, merge, push) lands the approved code. The fix loop is what happens
+when the verdict is FAIL: fix, gate, push, delta-re-review, until PASS or
+the round cap.
 
 #### The reviewer needs a budget
 
@@ -893,7 +884,9 @@ the budget going — switch modes immediately:
    children were implementing a future-work entry, that entry is where
    the partial state and the open findings belong — update it in place
    rather than leaving it `status: idea` with the truth living nowhere.
-   If they were reviewing, the findings go into the entry as
+   If they were reviewing (within the fix loop), record the round's findings
+   in the entry's `## Review findings` so a fresh session can continue the
+   fix loop from there; only at the round cap does the entry become
    `review-blocked`.
 4. **Push what is durable, park what is not.** Commit the docs/state
    writeback and push it. Leave the unfinished branch on origin,
@@ -963,6 +956,31 @@ happily take the steer and report, but it will not come back on its own.
 Do not re-dispatch the same long task in response to a stall. Salvage the
 transcript first: what it established before wedging is usually the
 expensive half of the answer.
+
+### A second session may own the checkout — land your docs elsewhere
+
+Before editing a shared repo's tracked files (spine docs, design book) while
+another session or a cron dispatch might be mid-cycle on the same checkout,
+check ownership: `git branch --show-current`, `git status --short`, the newest
+`cache/delegation/live/*/manifest.json` with a `running` task, and recent
+messages in the profile's `state.db` for a live local session. If the repo is
+owned (dirty tree, another branch checked out, a live delegation on it), your
+edits either dirty the other session's clean-tree gate check or get swept into
+its commits.
+
+Land the change in a temporary git worktree on the target branch instead:
+
+```bash
+git worktree add <scratch>/wt-<name> development   # fails if development IS the branch checked out in the main tree
+git apply <patch>            # edit, run the checkers (spine-lint / wiki-stale), commit, push
+git worktree remove --force <scratch>/wt-<name>
+```
+
+A worktree can only check out a branch the main tree does not have checked out;
+this works when the other session is on a phase branch and you need to commit
+to `development`. If the working tree was accidentally edited first, back it out
+with `git checkout -- <files>` (save the diff as a patch first) rather than
+leaving the other session a dirty tree.
 
 ### Verification gate mechanics (when the spine-write gate fires)
 

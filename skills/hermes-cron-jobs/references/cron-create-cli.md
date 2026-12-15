@@ -101,15 +101,17 @@ is doing its job, not failing.
 ## The child ceiling a fanning-out job must clear
 
 Cron sessions are one-shot and are charged against
-`delegation.oneshot_max_children`. A job that dispatches an implementer
-plus a reviewer needs two children; the default ceiling of 2 leaves zero
-slack, so the moment the job needs a third (a salvage reviewer after a
-FAIL) it is capped instead of completing.
+`delegation.oneshot_max_children`. The default ceiling of 2 leaves zero
+slack: an implementer plus a reviewer is already 2.
 
-Raise it before creating the job, sized for the WORST case path:
+Size it for the WORST case path of the project's workflow. With the
+blackgem fix loop (binding F6: up to 4 rounds, round 1 = primary +
+adversarial = 2 reviewers, rounds 2-4 = 1 delta reviewer each, plus the
+implementer, plus a confirm after nit fixes) the worst case is
+~1 + 2 + 3 + 1 = 7 children in one cycle — 12 leaves headroom.
 
 ```bash
-hermes config set delegation.oneshot_max_children 4
+hermes config set delegation.oneshot_max_children 12
 hermes config set delegation.max_iterations 400
 ```
 
