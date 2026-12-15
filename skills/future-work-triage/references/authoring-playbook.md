@@ -25,6 +25,30 @@ guide.
 When unsure: file under `bugs/` if the user found it from the UI;
 otherwise pick the closest fit. Triage rank will re-sort later.
 
+## Short entries for non-blocking findings (quick capture)
+
+A `minor`/`nit` review finding, or a real issue spotted in code while doing
+unrelated work, gets its OWN short entry — never only a paragraph inside
+another entry's Resolution. Triage ranks files, so a finding that lives only
+inside a closed entry is never seen again. File it the moment it is found.
+
+Shape — frontmatter, one sentence, one fix line. Nothing more:
+
+- `id`: next free FW-NNN, scanned globally across every category folder's
+  frontmatter (the `<NN>` in the filename restarts per folder; the FW id
+  does not).
+- `status: idea`, `captured`, `source` (the review or commit that surfaced
+  it), `severity` (`minor` or `nit`), `related` (the FW of the task that
+  surfaced it, even if that entry is already closed — the provenance link).
+- one sentence naming the file:line and what the code does wrong.
+- one `**Fix:**` line.
+
+No `## Repro`, no cost paragraph, no alternatives, no counter-argument. Put
+it in `bugs/` if it is a defect in shipped code, otherwise the finding's own
+category (`performance/`, `docs/`, `security/`, ...). Add an index row to
+`~/vault/blackgem/future-work/README.md`. If the finding has no file:line
+it is not a finding yet.
+
 ## Merge duplicates from multiple sources
 
 A NEW FW entry is rare. **Most new entries are duplicates** of
@@ -32,13 +56,13 @@ something already on file. Before creating, check:
 
 ```bash
 # 1. Search by keyword in titles
-grep -lE "^# .*<keyword>" design/v2/14-FUTURE-WORK/*/*.md
+grep -lE "^# .*<keyword>" ~/vault/blackgem/future-work/*/*.md
 
 # 2. Search by exact root cause phrase
-grep -rlE "<verbatim phrase>" design/v2/14-FUTURE-WORK/
+grep -rlE "<verbatim phrase>" ~/vault/blackgem/future-work/
 
 # 3. Search related/ links (likely-cross-linked entries)
-grep -rl "FW-NNN" design/v2/14-FUTURE-WORK/  # where NNN = candidate match
+grep -rl "FW-NNN" ~/vault/blackgem/future-work/  # where NNN = candidate match
 ```
 
 If a match exists:

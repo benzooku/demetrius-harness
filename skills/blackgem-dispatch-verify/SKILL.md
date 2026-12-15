@@ -53,6 +53,17 @@ return. Born from Task 3.1 (deleg_9234f7e4) + Task 3.1 follow-up (deleg_e4e18c40
    `phase/<X.Y-1>-<slug>` (none should exist after the `development` fold,
    but check `git branch --list 'phase/<X.Y-1>-*'`), cut from that branch
    instead.
+   **Exception — a review-blocked fix round.** When the spine's `next_task`
+   names the parked `phase/...` branch and its findings, the fix round runs
+   IN PLACE on that branch: confirm it is still conflict-free against
+   `development`, do not cut a new branch, and the child pushes only that
+   branch at the end (never `development`, never a merge).
+3b. **Commit the plan file on the branch and push it BEFORE dispatching.**
+   An untracked plan file exists only in the working tree: origin, the
+   reviewer and the next session cannot see the spec the worker followed.
+   `git add .hermes/plans/<date>_task-X-Y-<slug>.md && git commit -m "docs(plan): Task X.Y — <title>" && git push -u origin phase/X.Y-<slug>`
+   (commit message ends `Assisted by an AI assistant.`). This becomes commit
+   1 of the branch; the implementation commits stack on top of it.
 4. Lock author identity in the subagent prompt:
    `git config user.name "the user the user" && git config user.email "you@example.com"`
    verify with `git log --pretty=format:'%an <%ae>'`.
@@ -85,6 +96,7 @@ The verification ladder:
 1. `git status` — confirm everything is committed (subagent should NOT leave
    uncommitted work; if it did, pick it up and commit yourself).
 2. `mix precommit` (foreground, generous timeout) — must be GREEN.
+2b. **Run `~/.hermes/bin/wiki-stale` on the branch and re-point whatever moved.** The plan's close-out step should name the wiki refresh, but the child often still leaves it stale — one inserted comment block moves every citation below it (a 12-line comment in `authz.ex` left 13 stale citations in `docs/code-wiki`). Always re-run the checker yourself; a child that reports "nothing left" will still have left the wiki stale. Re-point the lines (and any wiki sentence whose described behaviour the change altered — see `blackgem-merge-gate` Step 2a) in a `docs(wiki):` commit before the reviewer is dispatched, or the reviewer spends its budget on doc-hygiene findings the checkers own.
 3. `git log --oneline phase/<X.Y>-<slug> ^phase/<X.Y-1>-<slug>` — count commits,
    confirm 4-6 atomic commits by the user the user.
 4. Verify-by-revert on the contract test's anchors:
@@ -341,8 +353,11 @@ keyword and finding nothing:
   for a different reason; the plaintext-selector removal and the
   `[[doc]]` linking were still open. Shipped as Task 6.5.
 - **FW-068** task assignee UI — flagged STALE because the Task 5.6 kanban
-  board commits touched `task_live/`; `assignee_user_id` still has no LV
-  surface. Still open.
+  board commits touched `task_live/` while `assignee_user_id` still had no
+  LV surface. That one was a false positive too: the entry was still
+  open at the time, and it closed later on its own merits via Task 6.2.x.
+  (The example is kept to show a false STALE flag can point at a real,
+  still-open entry.)
 
 The pattern: one LiveView directory is the referenced component for
 several unrelated features at once, so any commit that touches it
@@ -445,6 +460,14 @@ Only on a PASS. The order inside the phase branch is: tick the
 build-sequence row -> append the DATA-MODEL deviation bullet -> retire
 the FW entry -> commit -> push -> fold into `development`.
 
+**An FW-promoted task has no build-sequence row yet.** When the dispatch
+came from an FW entry (every numbered row is already ticked), the plan's
+close-out step is to ADD the next free row to Phase 6's table in
+`09-BUILD-SEQUENCE.md` with its `✅` tick and the real source-commit SHA —
+not to tick an existing row. Pick the number as max(existing) + 1, name it
+in the plan header and branch (`phase/X.Y-fw-NNN-<slug>`), and require the
+matching `03-DATA-MODEL.md` deviation bullet in the same close-out.
+
 ## FW retirement is a dispatcher-side chore, not a subagent deliverable
 
 Subagent close-outs produce three artifacts: the source fix commits,
@@ -478,6 +501,15 @@ phase branch before merging into `development`. The full move:
 4. Drop the row from parent `~/vault/blackgem/future-work/README.md`
    open index; append the row to `closed/README.md` with the
    close-out notes paragraph
+4b. **File every non-blocking finding as its own short FW entry** (binding
+   E9 in `.hermes/BINDINGS.md`): a `minor`/`nit` review finding, or any
+   real issue spotted in code outside the task's scope, gets a new
+   `<category>/<NN>-<slug>.md` with frontmatter (`id`, `status: idea`,
+   `captured`, `source`, `severity`, `related: <this FW>`) + one sentence
+   naming file:line + one `**Fix:**` line, plus an index row in the
+   future-work README. Next free FW-NNN across all categories. The
+   closed entry's Resolution may also mention them, but the short entry
+   is the record triage ranks.
 5. Fold a `mix format` fixup of any file the subagent committed with
    unformatted multi-line calls (this is a recurring 1-line
    divergence — check `mix format --check-formatted` on the diff)
@@ -523,6 +555,28 @@ deliberately NOT touch the test pin.
 
 ## Common failure modes (learned from Task 3.2)
 
+- **`mix precommit` is a write: `mix format` rewrites committed files that
+  were left unformatted.** A baseline gate run on a clean branch can leave
+  `git status` dirty (typically the review's committed probe test files).
+  Check `git status -s` after any gate run and `git checkout -- <paths>` the
+  churn before dispatching or checking out another branch — the concurrency
+  guard blocks on a dirty tree, and the child must start from a clean tree.
+- **The gate passing is NOT the tip being format-clean.** `mix precommit`
+  runs `mix format` (a write), not `mix format --check-formatted`, so a branch
+  whose tip has an unformatted file still exits 0 locally while CI's
+  clean-tree step (`git diff --exit-code` after `mix precommit`) goes red.
+  Before dispatching a reviewer run `mix format --check-formatted` (exit 0)
+  and, if it rewrites anything, commit that as its own `chore:`/`style:`
+  commit — do not revert it. After any gate run `git status --short` must be
+  EMPTY; a dirty tree means the format fix is incomplete.
+- **Reviewer probe files are round scaffolding, not suite members.** A
+  probe test file committed to preserve a review round's evidence (zero
+  assertions, `IO.puts`/`IO.inspect` output, expectations written against the
+  BUGGY code) passes forever and goes stale the moment the findings are
+  fixed. Once the findings are resolved, delete the probe files or convert the
+  ones that state a real boundary into asserting regression tests; keep them
+  out of the suite otherwise — they also dirty the tree on every format run.
+- **Never `git commit --amend` or `-a` on a commit that is already on origin.** `--amend` on a pushed branch rewrites published history, and `-a` silently sweeps every modified tracked file into the commit you meant for one file. If an amend already landed on a pushed branch by mistake: `git reset --mixed origin/<branch>` (keeps the working-tree edits, drops the rewritten commit), re-stage only the intended paths, commit fresh, push. Check `git status -sb` for "behind N" before amending, and stage explicit paths rather than `-a` whenever more than one file is dirty.
 - **`async: true` + a LiveView mount = a fake "not logged in" redirect.**
   `Ecto.Adapters.SQL.Sandbox.start_owner!(Repo, shared: not async)` — in
   async mode the sandbox is NOT shared, so the LiveView's `mount/3` (which

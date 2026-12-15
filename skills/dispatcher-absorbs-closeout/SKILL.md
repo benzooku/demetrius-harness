@@ -5,7 +5,9 @@ description: Absorb the close-out yourself when subagent runs out.
 
 # dispatcher-absorbs-closeout
 
-When the task-dispatch subagent hits its tool-call budget mid-task (the 200-call ceiling is real; complex tasks hit it consistently), the cleanest pattern is NOT to dispatch a third follow-up subagent. It's for the dispatcher to absorb the remaining close-out work directly.
+When the task-dispatch subagent hits its tool-call budget mid-task, the cleanest pattern is NOT to dispatch a third follow-up subagent. It's for the dispatcher to absorb the remaining close-out work directly.
+
+**Know the cap you are sizing against.** A leaf child is cut at about **100 tool calls in one turn** (a turn budget, not the iteration count: `delegation.max_iterations` is separate). A seven-finding fix task burned 67 API calls in ~14 min and stopped mid-edit with the tree NOT compiling (an undefined variable from a half-landed patch, one arity mismatch in a helper call). So a fix task with 5+ independent findings, each needing its own commit and revert-verified test, does not fit one leaf dispatch: split it (≤4 findings per child) or budget for absorption up front. See `references/cap-mid-edit-absorption.md` for the first moves when the cap lands mid-edit.
 
 **Recurring pattern (Task 4.10 / 5.1 / 5.3 in 2026-08/09):** three of the last four Blackgemux dispatches hit the 200-call cap mid-flight and required dispatcher absorption. This is the dominant close-out mode for multi-slice tasks (form LVs + bg_core context + architectural moves + docs-tick + spine update), NOT an edge case. **Plan for it up-front:** when a task has ≥3 atomic commits AND ≥1 architectural deviation AND ≥1 architectural move (route scope changes, app boundary moves, route inversion), budget for the dispatcher to absorb the last1-2 commits even on a clean run. The recipe below works.
 

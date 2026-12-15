@@ -37,7 +37,13 @@ This skill is a concise operating guide, not the complete source of truth for ev
 Good verification targets, cheapest first:
 
 - **Every shipped feature, one line each: https://hermes-agent.nousresearch.com/docs/llms.txt.** Start here for any "can Hermes do X?" or "how do I do X?" — it indexes the entire documentation set with a link to the page that answers. It is generated from the docs tree on every build, so it is never behind the product. Fetch it with `web_extract`, or `curl -s https://hermes-agent.nousresearch.com/docs/llms.txt` when web tools are off. The whole documentation set in one file is at `/docs/llms-full.txt`.
-- CLI commands: `hermes --help`, `hermes <command> --help`, and `hermes_cli/main.py`
+- **CLI commands:** `hermes --help`, `hermes <command> --help`, and `hermes_cli/main.py`
+- **"Is there a setting for X?" / "what is the config key for X?":** grep
+  `hermes_cli/config_defaults.py` in the source checkout. Every shipped key is
+  declared there with a comment saying what it does and its default, so one
+  grep settles the existence and the exact key name before any UI-source
+  reading. Read the desktop/UI `.tsx` files only to answer what the UI renders,
+  not whether a setting exists — the setting is already in the defaults file.
 - Source tree: https://github.com/NousResearch/hermes-agent
 
 Never answer "Hermes can't do that" from memory. Hermes ships far more than this skill body describes, and the index exists so a negative answer is always checkable.
@@ -99,7 +105,7 @@ Profiles use `~/.hermes/profiles/<name>/` with the same layout. When a profile i
 | A second agent profile: creating one, giving it a persona, or finding/reading its SOUL.md | skill `hermes-second-profile-setup` |
 | Packaging a profile (and any local core patches) into a git repo to install on another Hermes; refreshing that repo from a live profile | `references/profile-distributions.md` |
 | Secret redaction, PII, approval modes, "reset permissions" | `references/security-privacy.md` |
-| Delegation, cron, curator, kanban | `references/background-systems.md` |
+| Delegation, cron, curator, kanban (incl. inspecting a subagent's model/prompt/transcript, `sessions.show_subagents`) | `references/background-systems.md` |
 | MCP servers (add, catalog, `hermes mcp`) | `references/native-mcp.md` |
 | Webhook routes and event-driven runs | `references/webhooks.md` |
 | A custom theme/skin ("synthwave theme", "change the gold ●") | `references/themes.md` + `templates/skin.yaml` |

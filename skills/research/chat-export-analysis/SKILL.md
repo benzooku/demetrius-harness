@@ -25,6 +25,15 @@ a relationship: a psychological profile, how the dynamic works, what the odds ar
 what to do next. Also trigger on "analyze these messages for …" and on a follow-up
 that supplies context the export does not contain.
 
+The source is not always an export zip. Two other shapes arrive in this class and
+need the same evidentiary care:
+
+- **Screenshots of a chat.** No parser applies. Transcribe each image, then
+  reconcile by the timestamps printed in the bubbles.
+- **the user's own messages to a third party**, recounting what happened. This is
+  self-report, not the other person's words, and it carries his inferences
+  alongside his facts. See `references/evidence-and-interpretation.md`.
+
 Do NOT trigger for a wrapped stats page or a shareable PDF: that is
 `whatsapp-chat-wrapped`. Do NOT trigger for drafting a reply: that is
 `dating-first-message-craft`.
@@ -78,6 +87,32 @@ Do NOT trigger for a wrapped stats page or a shareable PDF: that is
    detail notes, wired into every index level. See the `obsidian` skill for the
    layout and the audit.
 
+9. **When a pack already exists, update it — do not write a second one.**
+   Read every file in the pack before touching any of them: the estimate, the
+   "what is missing" list and the open questions all live in different files and
+   go stale independently. New evidence then lands as a dated section in the
+   evidence note, with the timeline, the status, the estimate and every index
+   level brought into step in the same pass.
+
+10. **Re-derive the estimate against the falsifiers the pack already states.**
+    A pack that shipped a number also shipped the conditions that would move it.
+    Check the new evidence against those pre-stated conditions and move the number
+    only as far as they justify, naming which condition flipped and which did not.
+    Re-deriving a number from scratch silently discards the reasoning that made the
+    old one checkable, and the user loses the ability to see whether he is
+    re-reading the same evidence more warmly.
+
+11. **When a fact in the pack turns out to be wrong, correct it everywhere and re-derive what rested on it.**
+    A pack's central premise can be wrong from the start and survive for weeks,
+    because nothing in the evidence contradicts it. When the user corrects such a
+    fact, do not patch only the sentence that surfaced the contradiction: grep the
+    whole pack for the premise, fix every mention, and re-derive every conclusion
+    that depended on it, including ones the pack presented as settled. Mark the
+    correction with its date and state what the error cost, naming which
+    conclusions moved and which were computed independently of it. A pack that
+    hides its own corrections cannot be audited, and the user loses the ability to
+    see which findings were downstream of the error.
+
 ## Evidence rules
 
 - **Every behavioural claim carries a dated quote.** A claim without one is an
@@ -119,6 +154,40 @@ Do NOT trigger for a wrapped stats page or a shareable PDF: that is
   changes the assessment, and the user needs it said plainly.
 - **Do not present the user's own framing as the finding.** Check the framing
   against the log and report the difference.
+- **Screenshots of one chat arrive as overlapping scroll positions, and they look
+  alike.** Compare them before transcribing rather than assuming the set repeats.
+  Two frames differing by a few hundred pixels of scroll share most of their
+  bubbles and still each carry messages the other does not.  Transcribe each image
+  on its own, then merge by timestamp, so no message is dropped as a duplicate.
+  Then check that the merged range is continuous and state its coverage, because
+  a gap in the screenshot set is a limit on every claim drawn from it.
+- **When the user is the one who acted without asking, the gap between "she allowed
+  it" and "she wanted it" is the finding.** Record that he does not know, and say
+  that the places where he asked are the only places where he has an answer. Do
+  Do not upgrade tolerated contact into consent to keep the note warm, and do not
+  soften it to keep the note pleasant: a pack that records only the flattering
+  half is propaganda, which is the failure the pack exists to prevent. Count the
+  instances: if every place where he asked produced an answer and every place
+  where he did not produced a guess, that correlation is itself the finding, and
+  it turns the question from a moral one into a procedure. Ask first, then act.
+- **Ask the one question that resolves a contradiction before writing around it.**
+  When what the user says contradicts a fact in the pack and a single question
+  would settle which is right, ask it in one line before writing. A branched
+  estimate built around an unresolved fact costs a full round-trip and leaves him
+  reading a note that hedges on something he could have answered in a sentence.
+- **A claim made in conversation is not pack evidence until it is dated and
+  sourced.** Hold the estimate while the fact that would move it is unverified,
+  write both branches, and name the question that decides between them. Move the
+  number only when the claim is in the source, or confirmed with a concrete what
+  and when. A bare assertion that a rival is gone is the exact claim the pack has
+  seen fail before.
+- **Where a finding came from a method the pack already flags, record the finding
+  and the method.** A true observation obtained by a means the pack lists as a
+  warning sign belongs in the note with both halves, not only the favourable one.
+- **Keep the estimate's history in the note.** When a number moves, leave the
+  previous values and the reason each moved. A single current number hides how
+  much of the movement came from new evidence and how much from re-reading the
+  same evidence more warmly, which is the failure the pack exists to catch.
 
 ## When NOT to load
 

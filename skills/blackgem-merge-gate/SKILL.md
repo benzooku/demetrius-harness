@@ -205,11 +205,29 @@ finding by hand what a script should have refused. Run them now:
 ```bash
 ~/.hermes/bin/wiki-stale
 ~/.hermes/bin/spine-lint .hermes/PROJECT.md --fw-dir ~/vault/blackgem/future-work
+export PATH="$HOME/.asdf/shims:$HOME/.asdf/bin:$PATH"
+mix format --check-formatted      # exit 0: a non-format-clean tip fails CI's clean-tree step
 ```
 
 Every FAIL must be fixed on the branch, or explicitly waived in the FW
 entry with a reason, before the reviewer is dispatched. A branch that
 reaches the reviewer with a red checker is a wasted review round.
+`mix precommit` runs `mix format` as a WRITE, so a green local gate never
+proves the tip is format-clean; `mix format --check-formatted` is the
+checker that matches CI. Commit the format rewrite as its own commit
+rather than reverting it — a reviewer can and will fail the branch for it.
+
+**Any code change that shifts lines re-breaks the wiki, so run `wiki-stale` right after the fix commits, not only at review time.** `docs/code-wiki/*.md` cite `file.ex#L<n>` and `file.ex:<n>`; inserting lines in a cited function makes every citation below it stale, and the tool only tells you the old line and what is now there. Refresh in bulk: list the citations the checker reports, find each target's new line with `grep -n 'def <fn>' <file>` (or the quoted snippet), then script the `#L<old>` → `#L<new>`  replacement across the wiki files and re-run `wiki-stale` until it prints FRESH. Confirm `git diff --stat docs/code-wiki` touches only the wiki files before committing (`docs(wiki): refresh citation line numbers`).
+
+**A behaviour change invalidates wiki PROSE, not just line numbers.** When the branch changes what a sentence says the code does (the wiki said the platform-admin clause fires only on a bare scope; the fix makes it fire regardless of org membership), a line-number-only refresh leaves a wiki page that states the old behaviour as truth. Fix the offending sentence in the same wiki commit and say so in the commit body. The diff will then be line-number shifts PLUS prose edits, which is correct — do not revert it to satisfy the "line numbers only" shape.
+
+**`wiki-stale` validates markdown links only — it does NOT read `# path:line` comments inside fenced code blocks.** A wiki trap section that quotes the old code in a fenced snippet with its `# apps/.../authz.ex:184` comment still passes `wiki-stale` as FRESH after the function moved and its body changed. After editing any function the wiki quotes, grep the wiki for a distinctive token of the OLD body (`grep -n 'organization_member: nil' docs/code-wiki/*.md`) and update the snippet + its line comment by hand.
+
+The same bite happens at close-out: the `03-DATA-MODEL.md` deviation bullet is inserted at the TOP of the Deviations section, so every line below it moves, and `wiki-stale` checks citations into design docs as well as into `apps/`. After the close-out commit and the merge, run `wiki-stale` on the merged tree again and re-point whatever shifted (both the `file.md#L<n>` and the `file.md:<n>` forms exist in the wiki) in a follow-up commit on `development`. A green wiki-stale before the close-out does not survive the close-out.
+`spine-lint`'s `review-round-cap` FAIL on an entry that is already past
+its round cap is a standing state, not a new regression: the other ten
+checks must pass, record the one known FAIL, and do not edit
+`review_round` to silence it.
 
 **Re-measure the numbers the spine records before trusting them.** A spine
 that carries `tests_passing` / `last_precommit` measured at an older SHA is
@@ -368,64 +386,55 @@ nothing else — no prose, no markdown fence.
 Both reviewers must pass. The adversarial brief is in
 `references/reviewer-brief.md`.
 
-### Pin the reviewer to MiniMax-M4
+### A re-review round judges the PRIOR round's findings
 
-The reviewer runs on **MiniMax-M4**, not on the coding model. the user's call,
-2026-12-07: M4 manages, reviews and oversees; M3.1 Flash codes, writes
-tests and researches. See the `minimax-model-pairing` skill.
+When the branch already went through a review round (the FW entry says
+`review-blocked` with N findings) the new round is a FIX VERIFICATION,
+not a fresh audit. The brief must say so: point the reviewer at the FW
+entry's last `## The Nth review` section, make those N findings its
+checklist, and require it to state per finding whether the tip actually
+fixes it and which regression test locks it (a finding with no test, or
+with a test that stays green when the fix is reverted, is still open).
+Also tell it to look for defects the fixes themselves introduced — a
+guard skipped to match another path's semantics, a context gate that now
+returns empty for a legitimate caller. Everything else from the normal
+brief (spec, diff of the base, gate once, no implementer narrative,
+verdict JSON) stays.
 
-The old rule pinned reviewers to `MiniMax-M3.1-Flash` on the strength of a
-2026-12-02 planted-bug measurement. That measurement is still true and
-still stands for what it measured — M3.1 Flash finds planted defects, and
-plain M3 loses them across repeated runs. It does not say Flash is the
-right reviewer for THIS gate. FW-068 went five rounds under a Flash
-reviewer (12, 9, 13, 12, 8 findings) and the finding lists were dominated
-by citation drift a mechanical checker should have caught, with the layer
-underneath surfacing one round late each time. Review is the
-highest-judgment job in the system; it gets the strong model.
+**A FAIL whose findings are all mechanical (format cleanliness, dead
+scaffolding) is fixed in place, not parked.** The findings name no
+behaviour defect, the fix is one commit, and parking costs a fresh
+round anyway. Revert/fix on the branch, push, then dispatch a NARROW
+confirming review pinned to the new tip: its checklist is that delta
+diff only, `mix format --check-formatted` exit 0, the gate green, `git
+status --short` EMPTY after the gate run (the precommit alias runs `mix
+format` as a write, so a dirty tree after the gate proves the format
+fix is incomplete), and no new defect. Budget it small (10-15 calls,
+~10 min) — a confirm does not redo the full review. The confirm is a
+fresh child, not the reviewer that raised the finding and not the
+dispatcher; a 10-call confirm beats a parked branch.
 
-The reviewer runs on the **`advisor` route**, which is `MiniMax-M4`. Since
-2026-12-14 delegation is in `model_map` mode, so the reviewer is chosen per
-task and no config flip is needed:
+### Reviewer route and an empty verdict
 
-```
-delegate_task(tasks=[{"goal": "...", "option": "advisor"}])
-```
+The reviewer must run on the profile's strongest reviewer route; pick it when
+dispatching (see the `minimax-model-pairing` skill for which route that is).
+The dispatch tool tells you which route the child actually got; if the user is
+evaluating a model, confirm it rather than assume it.
 
-`delegation.model` and `delegation.provider` are INACTIVE in this mode. The old
-flip-and-restore recipe (`hermes config set delegation.model MiniMax-M4`,
-dispatch, restore) does nothing now, and a review dispatch that omits `option`
-lands on the `executor` route instead of M4.
+**`option` goes inside the task entry, not at the top level of
+`delegate_task`.** Pass it as a key of the task dict (`tasks=[{"goal": ...,
+"option": "advisor", ...}]`). A top-level `option` is silently ignored —
+the runtime returns a `_warning: "option: not a parameter of
+delegate_task and was probably ignored"` and the child runs on the default
+executor model. Check the delegated completion's `Model:` line: it names
+the model the child actually got, so a primary reviewer that came back on
+the executor route is a re-route, not a review you can accept.
 
-Confirm the child actually got it: a routed result carries its `route`, and
-`delegate_task(action='list')` reports each child's model and status. Expected
-is not is.
-
-M4 needs its own `model_overrides` block in every profile that runs it,
-or it resolves to a 204,800-token window instead of its real 1M and the
-compression trigger fires early. The block is in this profile's
-`config.yaml`; the pairing skill has the three-step check. Never send
-M4 `none` or `minimal` effort: thinking is always on and the API
-defaults to `max` when effort is omitted.
-
-Coding, test-writing and research children stay on
-`MiniMax-M3.1-Flash` at `effort: medium`. Never Flash at `low` — it
-returns empty text on this host's routes.
-
-**If the reviewer comes back with ZERO text, check the route first.** M3
-and M2.x on the anthropic endpoint think until `max_tokens` and return
-nothing (measured: 3/3 samples, ~28k chars of thinking, `stop_reason:
-max_tokens`, `textlen=0`). An empty verdict is not a "pass" and not a
-"fail" — it is a broken route, and Step 4's fail-closed rule would park
-a good branch over a transport problem.
-
-One more trap, measured on the same date:
-
-- **MiniMax-M3.1-Flash needs `effort: medium` to be reliable.** At
-  `effort: low` it failed a differential coding test with an off-by-epsilon
-  bug (`_tokens + 1e-12 >= n` let a bucket with 0.9999999999 tokens pass a
-  `take(1)`). At `effort: medium` it passed. Never review on Flash at low
-  effort.
+**If the reviewer comes back with ZERO text, check the route first.** A model on
+the anthropic endpoint can think until `max_tokens` and return nothing (measured:
+3/3 samples, ~28k chars of thinking, `stop_reason: max_tokens`, `textlen=0`). An
+empty verdict is not a "pass" and not a "fail" — it is a broken route, and Step
+4's fail-closed rule would park a good branch over a transport problem.
 
 ### Independence rules for the dispatch:
 
@@ -530,7 +539,12 @@ every probe it ran. Read it before deciding the review was worthless.
 Any finding with severity `blocker` or `major` forces `fail` even if the
 reviewer said `pass` — the dispatcher is the tiebreaker, not the
 reviewer's self-assessment. `minor` and `nit` findings do not block the
-merge, but they are recorded in the FW entry's Resolution section.
+merge. Each one still gets **its own short FW entry** filed in
+`~/vault/blackgem/future-work/<category>/` as part of the close-out (binding
+E9 in `.hermes/BINDINGS.md`): frontmatter + one sentence naming file:line + a
+`**Fix:**` line. The FW entry's Resolution section may also mention them, but
+the short entry is the record triage reads — a finding that lives only in a
+closed entry is never ranked again.
 
 Before accepting a PASS, the dispatcher checks the reviewer actually did
 the work:
@@ -607,6 +621,20 @@ fix.
 5. **Push:** `git push origin development` and `git push origin BRANCH`.
 6. **Spine:** `review_status: pass`, `last_review` line, updated
    `last_commit_sha` / `tests_passing` / `last_precommit`.
+
+**Name the merge commit in the close-out prose with a placeholder, then
+fill it.** The spine's `last_commit_sha` / `last_commit_subject`, the
+build-sequence row, the DATA-MODEL bullet, the CONTEXT phase table and
+the vault FW Resolution all name the merge commit, which does not exist
+until step 3 runs. Write `MERGE_SHA_PENDING` in the close-out commit on
+the branch, merge `--no-ff`, then commit on `development` replacing the
+placeholder with the short merge SHA in every file (app repo AND vault),
+and push. Cleaner than the amend cascade in
+`blackgem-dispatch-verify`: no published history is rewritten, and a
+grep for the placeholder proves none is left. Also: `spine-lint`'s
+`sha-consistency` check requires `last_commit_sha` to resolve AND its
+subject to match, so the placeholder fails the lint until the fill-in
+commit lands — expected mid-flight, not a finding.
 
 ## Step 5b — FAIL: file the findings, park the branch
 
@@ -820,6 +848,17 @@ When the cap fires, do NOT keep looping and do NOT quietly re-scope the
 entry to dodge the counter. The honest moves are: re-scope the FW entry
 against what the reviews actually said, or hand it to the user.
 
+**The cap is the user's tie-break, so he can lift it.** When the user explicitly
+orders the branch finished and merged after the cap is already past, run
+the gate anyway (one more round, code-only, same independence rules) and
+record in the spine that the round ran because he called it — do not
+silence the counter and do not refuse the order. The spine-lint
+`review-round-cap` FAIL stays visible as the record of where he
+overrode it. And when he says to come back only once it is closed, run
+the whole remaining chain without check-ins: gate, fix a mechanical FAIL
+in place and confirm it, close-out, merge, post-merge gate, push, one
+report.
+
 **Why the cap exists.** FW-068 went through five rounds (12 -> 9 -> 13
 -> 12 -> 8 findings) with the backlog gate hard-blocked the entire time,
 and the spine at one point said "no escalation to the user" while this skill
@@ -896,15 +935,20 @@ bounds consecutive FAILs.
   modification to an existing file: capture the diff, `git checkout -- .`
   to restore, and record a finding. The reviewer role does not include
   fixing.
-- **Probe tests belong in the repo, committed with the findings.** On
+- **Probe tests belong in the repo, committed with the findings — as round
+  scaffolding, not as permanent suite members.** On
   FW-068 every one of the 12 findings was probe-verified — and every probe
   test was written outside the tracked tree, so the next session could not
   re-run a single one of them. A finding nobody can reproduce is a rumour.
   The brief must say: *write the probe test under `test/`, commit it with
-  the findings, and do not touch production code.*
+  the findings, and do not touch production code.* But probe files are
+  diagnostic prints with zero assertions and expectations written against the
+  buggy code: they pass forever and go stale once the findings are fixed.
+  When the round's findings are resolved, delete the probe files or convert
+  the ones that state a real boundary into asserting regression tests.
 - **A reviewer killed by a provider 429 loses its findings — salvage
   them from the transcript, don't re-review.** On 2026-10-26 both
-  reviewers of Task 6.2 were terminated by MiniMax HTTP 429 ("Token
+  reviewers of Task 6.2 were terminated by a provider HTTP 429 ("Token
   Plan usage limit reached") on their final turn. Both had ALREADY
   completed the review: one wrote a full prose summary with 9
   probe-verified findings; the other had a clean green gate and a
@@ -1012,17 +1056,23 @@ bounds consecutive FAILs.
 - **A reviewer that died with NO findings and NO verdict is not a
   salvage case.** Provider credit exhaustion mid-run leaves nothing to
   salvage: there is no findings list and no broken envelope to rebuild.
-  Switch the delegation provider to one with credit
-  (`delegation.provider` / `delegation.model` in `~/.hermes/config.yaml`;
-  the provider's API key must be present in the agent's env,
-  `~/.hermes/.env` — the key value itself is never written down) and
-  re-dispatch a fresh reviewer. The salvage path in
+  Switch the delegation to a route whose provider has credit (see the
+  `minimax-model-pairing` skill for the routes and how to pick one; the
+  provider's API key must be present in the agent's env, `~/.hermes/.env` — the
+  key value itself is never written down) and re-dispatch a fresh reviewer. The salvage path in
   `references/failure-writeback.md` covers the other case: a reviewer
   that PRODUCED findings and lost its envelope.
 - **Do not file findings in chat only.** A finding that is not in the FW
   entry is a finding the next session will never see.
 - **`review-blocked` is not `fixed-in-*`.** Do not `git mv` a
   review-blocked entry into `closed/`.
+- **A "close X as its duplicate when this lands" note in an entry is a
+  hint, not a fact.** An entry can name a related FW as its duplicate
+  while the actual feature (a claim-to-self button, say) was never
+  built. Before retiring the related entry, grep the source for the
+  feature it describes; if no code implements it, retire only the entry
+  that shipped and leave the other open, noting why in the Resolution.
+  Retiring a real open entry is the one close-out mistake that loses work.
 
 ## Verification
 

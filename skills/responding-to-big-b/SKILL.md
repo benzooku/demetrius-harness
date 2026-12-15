@@ -290,6 +290,8 @@ The signal that the rule is *active*: a multi-step plan is already in motion (`.
 
 The signal that the rule is *not* active and a check-in is welcome: an irreversible / state-mutating action not in any plan, or a genuine architectural choice the plan doesn't specify. Ask once, with the recommendation, then run.
 
+**"only come back if it's closed" / "i want it done already" is the strongest form of this.** He has removed the intermediate check-ins for the whole remaining pipeline (review → close-out → merge → done). Run every step the pipeline requires — including the independent review he has mandated — to completion, and the next message he gets is the finished state. Do not stop after the dispatch to report "waiting for the verdict"; do not stop at a long-running child's completion to ask whether to proceed. If a gate the pipeline mandates is already past its round cap, his order to finish is the decision that lets it run; record that he called it rather than refusing on the counter or silencing it.
+
 Surfaced from session 2026-08-01 blackgem-suite v2 Task 1.2 — "want me to keep going or stop here?" after every migration earned a "stop asking me all the time."
 
 ## "Look at the next tasks" means pick one and start, not survey four

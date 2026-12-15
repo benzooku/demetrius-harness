@@ -29,7 +29,12 @@ the dispatcher runs again before landing.
    that states a mechanism is a finding when the mechanism is wrong,
    because the next reader builds on it.
 4. **Numbers are checkable, so check them.** Commit counts, line
-   numbers and SHAs have exact commands. Never eyeball them.
+   numbers and SHAs have exact commands. Never eyeball them. A count
+   written into the close-out prose counts `base..tip` AFTER the
+   close-out commit that carries it lands — count it before that commit
+   and the number is already one short, because the close-out commit
+   itself sits on top of the reviewed SHA. Re-run `git rev-list --count`
+   after the commit and correct any prose that quotes the old number.
 5. **Revert sensitivity for behavioural claims.** A claim that code
    behaves a certain way is only verified when the test goes RED when
    the behaviour is removed. A test that stays GREEN on revert proves

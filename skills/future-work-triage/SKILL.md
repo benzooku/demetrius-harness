@@ -351,10 +351,34 @@ It extracts feature keywords from each entry's `## Bug` / `## Expected`
 files (then the whole app repo - `--root` defaults to
 `~/repos/blackgem_v2`, because the corpus is in the vault but the code
 is not), and prints one of: `LIKELY-STALE`
-(feature present → flip the frontmatter), `FALSE-POSITIVE` (feature
-absent → still open, dispatch it), `INCONCLUSIVE` (no keywords
-extractable → read the entry by hand). Batch all flagged IDs in ONE
-invocation — a per-ID round trip is what made this expensive.
+(keyword hit → **verify the actual feature claim before flipping**),
+`FALSE-POSITIVE` (keyword absent → still open, dispatch it),
+`INCONCLUSIVE` (no keywords extractable → read the entry by hand).
+Batch all flagged IDs in ONE invocation — a per-ID round trip is what
+made this expensive.
+
+**`LIKELY-STALE` is still a heuristic, not a verdict.** The script's
+keyword extraction pulls generic identifiers out of the entry prose —
+schema column names (`assignee_user_id`, `organization_id`), common
+verbs (`save`, `select`), and feature frames (`fields`, `per`) — and
+those exist in the referenced file for reasons unrelated to the
+feature the entry is about. On a batch run of seven flagged entries
+every row came back `LIKELY-STALE` and every one was a false
+positive: the actual missing affordance (a `claim_task` handler, a
+`report_issue` button, a `link_doc` block) was absent from the file.
+So treat `LIKELY-STALE` as "a grep matched", not "the bug is fixed".
+Before flipping, grep the file for the ONE concrete artefact the
+entry promises (a handler/event name, a rendered control, a column
+that is read) rather than the generic nouns. If that is absent, the
+flag is a false positive and the entry is open.
+
+**Read the entry's own `Triage note` before acting on its STALE flag.**
+An entry can carry a paragraph naming the exact commits that caused a
+false flag, and some entries do exactly that (a "Triage note: flagged
+STALE because commits X/Y touched the file when the feature was
+introduced, not fixed — treat as a false positive, do NOT flip"
+paragraph). Check the body for that before the keyword grep; it is
+the cheapest signal in the run.
 
 Output:
 
@@ -455,6 +479,16 @@ The score's `severity_weight` still decides among entries of the same
 class. Where the score would put a `minor` bug above a broken feature,
 follow the priority order and say why in the "Why this ranks here"
 column.
+
+### Short entries for non-blocking findings (quick capture)
+
+A `minor`/`nit` review finding or a real issue spotted in code while doing an
+unrelated task gets a SHORT entry immediately — do not bury it in another
+entry's Resolution. Shape: frontmatter (`id`, `status: idea`, `captured`,
+`source`, `severity`, `related`) + one sentence naming the file:line and what
+is wrong + one `**Fix:**` line. No repro, no cost, no alternatives. File it in
+`bugs/` if it is a defect in shipped code, else its own category. This is
+binding E9 in the blackgem repo; see `references/authoring-playbook.md`.
 
 ## Pitfalls
 

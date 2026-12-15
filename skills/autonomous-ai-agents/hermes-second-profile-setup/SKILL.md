@@ -239,13 +239,24 @@ Surfaces to actually check and set:
 DEFAULT profile's `~/.hermes/config.yaml` — silently, and it prints the
 default path so you can miss it.
 
+The clean route is the global `-p <profile>` flag, which selects the profile
+for any subcommand and prints the config path it wrote:
+
 ```bash
-HERMES_HOME=~/.hermes/profiles/<p> hermes config path   # verify target FIRST
-HERMES_HOME=~/.hermes/profiles/<p> hermes config get agent.reasoning_effort
+hermes -p <profile> config path                 # verify target FIRST
+hermes -p <profile> config get <section>.<key>
+hermes -p <profile> config set <section>.<key> <value>   # prints "... in ~/.hermes/profiles/<p>/config.yaml"
 ```
 
-For edits, prefer editing `~/.hermes/profiles/<p>/config.yaml` directly with
-`patch` — it is unambiguous and the diff is visible. `hermes config set` also
+`HERMES_HOME=~/.hermes/profiles/<p>` works the same way when you want
+it in the environment for a scripted sweep (see 5d). For a multi-key edit
+where the value is a whole dict, hand-editing `~/.hermes/profiles/<p>/config.yaml`
+with `patch` is still the fallback — it is unambiguous and the diff is visible.
+
+`hermes config set` on a LEAF dotted key merges into the existing section:
+`config set model_overrides.minimax.DeepSeek-Flash.context_window 1000000`
+leaves the sibling `MiniMax-M4` block intact. Only assigning the whole dict
+(`config set model_overrides '{...}'`) replaces it. `hermes config set` also
 emits a false warning for `agent.reasoning_effort` ("not a recognized config
 key"); the key IS read by `resolve_reasoning_config`, so the warning is noise
 — verify with the resolver rather than the CLI warning.

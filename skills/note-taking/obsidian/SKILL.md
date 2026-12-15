@@ -25,7 +25,7 @@ File tools do not expand shell variables. Do not pass paths containing `$OBSIDIA
 
 **Resolve it once per session and cache the absolute path.** `grep OBSIDIAN_VAULT_PATH ~/.hermes/.env` is the quickest check; `ls` the result to confirm it exists before writing. The vault's top level holds only `blackgem/`, `coding/`, `KIT Informatik BSc WS2026-27/`, `Kochen/`, `Persönliche Notizen/` and `Untitled.base` — a `ls` of the top level is also the fastest way to learn what domains already exist before choosing where a new note belongs.
 
-**The vault syncs to Nextcloud on its own.** A `vault-sync` watcher picks up new files within seconds and pushes them over rclone. Do not run the sync yourself after writing — check `~/.hermes/logs/vault-sync.log` for a `sync: ok` line instead, and confirm the file landed remotely with `rclone lsf nextcloud-vault:<path>/`. See the `obsidian-vault-nextcloud-sync` skill.
+**The vault syncs to Nextcloud on its own.** A `vault-sync` watcher picks up new files within seconds and pushes them over rclone. Do not run the sync yourself after writing — check `~/.hermes/logs/vault-sync.log` for a `sync: ok` line instead. That line proves a transfer ran, not that the bytes are right: when the write matters, stream the remote file back and diff it against the local one (`rclone cat nextcloud-vault:<path>/<file> > /tmp/remote.md && diff <local> /tmp/remote.md`). Pass the same path on both sides, because a wrong local path reports a mismatch that looks like a sync failure and sends you chasing the sync. See the `obsidian-vault-nextcloud-sync` skill.
 
 If the vault path is unknown, `terminal` is acceptable for resolving `OBSIDIAN_VAULT_PATH` or checking whether the fallback path exists. Once the path is known, switch back to file tools.
 

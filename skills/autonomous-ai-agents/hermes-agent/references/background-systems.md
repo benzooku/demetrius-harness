@@ -23,6 +23,42 @@ Spawn a subagent with an isolated context + terminal session.
 
 Config: `delegation.*` in `config.yaml`.
 
+#### Inspecting subagent runs (model, prompt, transcript)
+
+Every `delegate_task` child IS a row in `state.db` with `source='subagent'` and
+`parent_session_id` = the parent conversation's id. That is the answer to "show
+me what the subagent got and what model ran it" — no plugin exists or is needed
+for the raw data:
+
+```bash
+# find the child
+sqlite3 "$HERMES_HOME/state.db" "select id, model, started_at from sessions where source='subagent' order by started_at desc limit 10;"
+# whole child conversation: model, model_config, stored system prompt, every message
+hermes sessions export --session-id <child-id> --format jsonl -   # `-` is required for stdout
+```
+
+- `sessions.model` is the model actually used; `sessions.model_config` is JSON
+  with `_delegate_from`, `_subagent_id`, `reasoning_config`.
+- `sessions.system_prompt` is NULL on subagent rows. The prompt lives in the
+  `system_prompts` table keyed by `sessions.system_prompt_hash` (hash -> prompt,
+  ~20 KB for a child) — join on it, do not look for a column on `sessions`.
+- The first `user` message of the child is `CONTEXT:\n<context>\n\nGOAL:\n...`
+  verbatim, because `context` and `goal` are sent as the child's first turn.
+
+What the UIs show, in case the question is "can I see this in the desktop app":
+
+| Surface | Shows | Gap |
+|---|---|---|
+| Desktop delegate card (`components/assistant-ui/tool/delegate.tsx`) | per-child goal, model, duration; clicking the goal opens the child's own session window (needs `child_session_id` in the live payload) | goal only, not `context` or the system prompt |
+| Desktop live **Subagents** frame above composer | goal, model, elapsed, tool count, tokens, Steer/Stop | live only |
+| TUI `Ctrl+T` / `/agents` | tree, per-child transcript tail, `d` rich detail | tail, not full prompt |
+| Sidebar/dashboard/list | subagent runs nested under parent, only when `sessions.show_subagents: true` (default `false`, per-profile) | off by default; they are hidden as machinery |
+
+`hermes config set sessions.show_subagents true` turns the sidebar listing on.
+When the user asks for "subagent info in a better way", give him the three above
+first and name the true gap (no UI renders `context`), then offer a small
+desktop-plugin page over `state.db` rather than claiming a plugin exists.
+
 ### Cron (scheduled jobs)
 
 Durable scheduler — `cron/jobs.py` + `cron/scheduler.py`. Drive it via

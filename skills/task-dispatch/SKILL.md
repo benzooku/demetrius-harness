@@ -313,11 +313,28 @@ points at the blocked work; that is correct — but the *dispatch target*
 is the tier-0 fix, and the spine's `review_status` should say `fail`
 until the branch lands.
 
+**A capability or model test obeys the gate too.** "Test <model> on a
+project task" is a normal dispatch on real work: when the gate is open, the
+task IS the tier-0 fix (the review-blocked entry's findings), not a fresh
+FW entry or build-sequence row picked because it looks easy. The test
+dispatch works in place on the parked branch and pushes only that branch —
+no merge, and no spine write until its result is verified.
+
 ### Step 4: Resolve the target task
 
 For `NEXT`: read the build sequence (e.g., `$BUILD_SEQUENCE_DOC`),
 find the first row without `✅` that hasn't been worked on. If `current_task`
 is in flight (working tree dirty), resume it instead of starting a new one.
+
+**When every numbered row is ticked, the build sequence is NOT the source
+of the next task — the backlog is.** Follow the spine's `next_task` pointer
+("re-run triage and pick the next entry"): run the triage, take the top
+entry whose STALE flag was disproved by a keyword grep (Step 4a), and
+promote it to the NEXT FREE row number (max existing + 1) in the active
+phase's table in `$BUILD_SEQUENCE_DOC` as the task row the close-out will
+add with its `✅`. Name that number in the plan header and branch
+(`phase/X.Y-fw-NNN-<slug>`) before dispatching; without a pre-assigned row
+number the child has no row to tick at close-out and invents its own.
 
 For `DO`: parse `X.Y` from the message, look up the row.
 
@@ -572,6 +589,7 @@ Call `delegate_task` with a one-entry `tasks` list:
 - `tasks[0].context`: the spine's Current state block (so the subagent doesn't have to
   re-read it)
 - `tasks[0].output_schema` (optional): a JSON Schema the final summary must validate against
+- `tasks[0].option` (optional): the model route for the child (`middleware` / `executor` / `advisor`). It lives on the TASK object, not at the top level of the `delegate_task` call — a top-level `option` is ignored with a warning ("option: not a parameter of delegate_task and was probably ignored") and the child silently runs on the default route.
 
 The subagent's role + toolset are determined by the parent's `delegation` config
 (`delegation.max_concurrent_children`, the per-profile toolset in `~/.hermes/profiles/<name>/tools.yaml`).
@@ -584,13 +602,21 @@ call `delegate_task` / `clarify` / `memory` / `cronjob` / `kanban_*` itself. Do 
 The subagent does NOT inherit the parent's memory. Pass everything they need
 in `context`.
 
-**Confirm the child's model after spawning** if the user is evaluating
-a specific model: `delegate_task` with `action='list'` returns each
-child's `model` and `status`. Children inherit the parent's model
-unless `delegation.provider` / `delegation.model` pins one, so the
-inherited value is the expected one — but "expected" is not "is", and
-the user asking "did you actually set the child to X?" deserves a
-checked answer, not an asserted one.
+**A leaf child dies at a hard turn/tool-call cap — size the dispatch to it.**
+A child that hit the cap mid-edit is left with a non-compiling tree and
+uncommitted work. A fix round carrying five or more independent findings (or
+any task whose plan is several file edits plus tests each) needs either two
+children (findings split so each is small enough to finish) or a dispatcher
+who expects to finish the tail. Make each finding its own atomic commit and
+tell the child to commit as it goes, so a cap hit leaves only the
+in-progress finding uncommitted, not the whole round.
+
+**No model names in the prompt or the prompt template.** Do not write a model,
+reasoning effort, or route name ("the reviewer runs on M4", "option: advisor")
+into a dispatch prompt, a skill, or a cron prompt. Routing is a host-level config
+decision owned by `minimax-model-pairing`; the dispatch only picks a route when
+it calls `delegate_task`. If the user's ask depends on which model the child
+got, read it back from the tool result instead of asserting it.
 
 **Raising `delegation.max_iterations` does not fix a stalled child.**
 The knob is `delegation.max_iterations` in `~/.hermes/config.yaml`
