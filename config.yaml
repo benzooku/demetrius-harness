@@ -165,3 +165,7 @@ security:
   protected_instruction_files: false
 voice:
   voice_chat_mode: chained
+tts:
+  provider: minimax
+sessions:
+  show_subagents: true
